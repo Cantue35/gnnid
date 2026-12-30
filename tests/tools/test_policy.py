@@ -120,8 +120,8 @@ def test_every_versioned_file_exists_and_has_its_version() -> None:
 
 
 @pytest.fixture
-def repository(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[[str], None]:
-    """An empty repository. Calling it with a text commits that text as the metrics."""
+def repository(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[..., None]:
+    """An empty repository. Calling it commits a text as the metrics, as the tip of a branch."""
     monkeypatch.setattr("tools.policy.ROOT", tmp_path)
     for name in ("GITHUB_BASE_REF", "GITHUB_EVENT_NAME"):
         monkeypatch.delenv(name, raising=False)
@@ -130,38 +130,37 @@ def repository(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[[str
         author = ["-c", "user.name=A", "-c", "user.email=a@example.com"]
         subprocess.run(["git", *author, *arguments], cwd=tmp_path, check=True, capture_output=True)
 
-    def commit(text: str) -> None:
+    def commit(text: str, branch: str = "") -> None:
         (tmp_path / METRICS).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / METRICS).write_text(text, encoding="utf-8")
         git("add", "--all")
         git("commit", "-m", "change")
-        if text == "VERSION = 1\n":
-            git("update-ref", "refs/remotes/origin/main", "HEAD")
-            git("update-ref", "refs/remotes/origin/lower", "HEAD")
+        if branch:
+            git("update-ref", f"refs/remotes/origin/{branch}", "HEAD")
 
     git("init")
     return commit
 
 
 def test_a_branch_is_compared_with_the_branch_it_goes_into(
-    repository: Callable[[str], None], monkeypatch: pytest.MonkeyPatch
+    repository: Callable[..., None], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    repository("VERSION = 1\n")
-    repository("VERSION = 1\nx = 1\n")
-    repository("VERSION = 1\nx = 2\n")
+    repository("VERSION = 1\n", "main")
+    repository("VERSION = 2\nx = 1\n", "lower")
+    repository("VERSION = 2\nx = 2\n")
     assert versioned_files_before() == {METRICS: "VERSION = 1\n"}
-    assert main() == 1
+    assert main() == 0
     monkeypatch.setenv("GITHUB_BASE_REF", "lower")
-    assert versioned_files_before() == {METRICS: "VERSION = 1\n"}
+    assert versioned_files_before() == {METRICS: "VERSION = 2\nx = 1\n"}
+    assert main() == 1
 
 
 def test_a_push_is_compared_with_the_commit_before_it(
-    repository: Callable[[str], None], monkeypatch: pytest.MonkeyPatch
+    repository: Callable[..., None], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     repository("VERSION = 1\n")
     repository("VERSION = 2\nx = 1\n")
-    repository("VERSION = 2\nx = 2\n")
-    assert main() == 0  # a branch that raised the version once
+    repository("VERSION = 2\nx = 2\n", "main")
     monkeypatch.setenv("GITHUB_EVENT_NAME", "push")
     assert versioned_files_before() == {METRICS: "VERSION = 2\nx = 1\n"}
     assert main() == 1
