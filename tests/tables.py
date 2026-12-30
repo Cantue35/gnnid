@@ -35,8 +35,10 @@ def flow(minute: int, seconds: int = 1, **changes: object) -> Row:
     }
 
 
-def attack(minute: int, campaign: str, attack_class: str = "dos", seconds: int = 1) -> Row:
-    return flow(minute, seconds, campaign=campaign, attack_class=attack_class)
+def attack(
+    minute: int, campaign: str, attack_class: str = "dos", seconds: int = 1, **changes: object
+) -> Row:
+    return flow(minute, seconds, campaign=campaign, attack_class=attack_class, **changes)
 
 
 def flow_data(rows: Iterable[Row]) -> FlowData:
