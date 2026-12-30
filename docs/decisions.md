@@ -27,7 +27,7 @@ The design was written before the first tests. Its next version should follow th
 | Flows arrive as a stream of objects | They arrive as typed tables | Millions of objects are too slow, and all models need the same table |
 | pandas and NetworkX | Polars and arrays | Memory and speed |
 | CICFlowMeter 4.0 extracts flows | Not decided | The tool, the dataset and the features depend on each other and are chosen together |
-| Every class is in training, validation and test | True for known attacks. A second split holds out whole campaigns | A model that must notice an unseen attack needs a class that is missing in training |
+| Every class is in training, validation and test | True for known attacks, unless a campaign is too short to be cut. A second split holds out whole campaigns | A model that must notice an unseen attack needs a class that is missing in training |
 | The model without a graph sees only the features of the flow | A second one also gets host statistics | Otherwise it stays unclear whether a difference comes from the graph or from the extra information |
 
 ## Not decided yet
