@@ -54,6 +54,24 @@ def test_every_metric_worked_out_by_hand() -> None:
     assert value(found.roc_auc) == pytest.approx((5 + 4 + 4 + 3 + 1) / 25)
 
 
+def test_recall_and_false_alarms_at_a_threshold_worked_out_by_hand() -> None:
+    truth = np.array(["benign", "benign", "dos", "dos", "dos"])
+    found = measure_at(0.5, truth, np.array([0.1, 0.9, 0.9, 0.8, 0.2]))
+    assert value(found.recall) == pytest.approx(2 / 3)
+    assert value(found.false_alarm_rate) == pytest.approx(1 / 2)
+    # At 0.9 one of two is an attack, at 0.8 two of three, at 0.2 three of four.
+    expected = (1 / 2 + 2 / 3 + 3 / 4) / 3
+    assert value(found.average_precision) == pytest.approx(expected)
+
+
+def test_half_precision_scores_give_the_same_metrics() -> None:
+    rng = generator(0, "half precision")
+    truth = np.where(rng.random(150_000) < 0.5, "benign", "dos")
+    score = (rng.integers(0, 64, len(truth)) + 8 * (truth == "dos")) / 128
+    half = measure_at(0.5, truth, score.astype(np.float16))
+    assert half == measure_at(0.5, truth, score)
+
+
 def test_flows_with_the_same_score_count_together() -> None:
     truth = np.array(["dos", "benign", "benign", "dos"])
     found = measure(truth, truth, np.zeros(4), training_classes={"dos"})
@@ -73,6 +91,8 @@ def test_a_metric_that_is_undefined_says_why() -> None:
         assert metric.value is None
         assert metric.undefined_because
     assert value(found.false_alarm_rate) == 0
+    always_benign = measure(np.array(["benign", "dos"]), benign, np.zeros(2), ())
+    assert always_benign.matthews_correlation.value is None
     only_attacks = measure_at(0.5, np.array(["dos", "dos"]), np.array([0.1, 0.9]))
     assert value(only_attacks.recall) == 0.5
     assert only_attacks.false_alarm_rate == Metric(undefined_because="there is no benign flow")
@@ -119,8 +139,9 @@ def test_predictions_that_cannot_be_measured_are_refused(
     classes = np.array(truth, dtype=str)
     with pytest.raises(ValueError, match=message):
         measure(classes, classes, np.array(score), training_classes=())
-    with pytest.raises(ValueError, match="benign flows"):
-        threshold_for(0.01, np.array([]))
+    for scores in ([], [0.1, float("nan")], [0.1, float("inf")]):
+        with pytest.raises(ValueError, match="benign flows"):
+            threshold_for(0.01, np.array(scores))
 
 
 def test_metrics_survive_being_stored() -> None:

@@ -1,6 +1,18 @@
+import subprocess
+from collections.abc import Callable
+from pathlib import Path
+
 import pytest
 
-from tools.policy import MAX_BYTES, ROOT, VERSIONED, problems, unversioned_changes
+from tools.policy import (
+    MAX_BYTES,
+    ROOT,
+    VERSIONED,
+    main,
+    problems,
+    unversioned_changes,
+    versioned_files_before,
+)
 
 
 @pytest.mark.parametrize(
@@ -83,11 +95,19 @@ def test_a_change_that_decides_results_needs_a_higher_version(
     [
         ({METRICS: "VERSION = 1\nx = 1\n"}, {METRICS: "VERSION = 2\nx = 2\n"}),
         ({METRICS: "VERSION = 1\nx = 1\n"}, {METRICS: "VERSION = 1\n\nx = 1  # why\n"}),
+        ({METRICS: '"""A."""\nVERSION = 1'}, {METRICS: '"""B."""\nVERSION = 1'}),
         ({SPLIT: "x = 1", MANIFEST: "VERSION = 1"}, {SPLIT: "x = 2", MANIFEST: "VERSION = 2"}),
         ({}, {METRICS: "VERSION = 1\n"}),
         ({SPLIT: "x = 1"}, {SPLIT: "x = 2", MANIFEST: "VERSION = 1"}),
     ],
-    ids=["raised", "only a comment", "raised in another file", "new file", "first version"],
+    ids=[
+        "raised",
+        "only a comment",
+        "only a docstring",
+        "raised in another file",
+        "new file",
+        "first version",
+    ],
 )
 def test_other_changes_need_no_new_version(before: dict[str, str], after: dict[str, str]) -> None:
     assert unversioned_changes(before, after) == []
@@ -97,3 +117,50 @@ def test_every_versioned_file_exists_and_has_its_version() -> None:
     for version_file, files in VERSIONED.items():
         assert "\nVERSION = " in (ROOT / version_file).read_text(encoding="utf-8")
         assert all((ROOT / path).is_file() for path in files)
+
+
+@pytest.fixture
+def repository(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[..., None]:
+    """An empty repository. Calling it commits a text as the metrics, as the tip of a branch."""
+    monkeypatch.setattr("tools.policy.ROOT", tmp_path)
+    for name in ("GITHUB_BASE_REF", "GITHUB_EVENT_NAME"):
+        monkeypatch.delenv(name, raising=False)
+
+    def git(*arguments: str) -> None:
+        author = ["-c", "user.name=A", "-c", "user.email=a@example.com"]
+        subprocess.run(["git", *author, *arguments], cwd=tmp_path, check=True, capture_output=True)
+
+    def commit(text: str, branch: str = "") -> None:
+        (tmp_path / METRICS).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / METRICS).write_text(text, encoding="utf-8")
+        git("add", "--all")
+        git("commit", "-m", "change")
+        if branch:
+            git("update-ref", f"refs/remotes/origin/{branch}", "HEAD")
+
+    git("init")
+    return commit
+
+
+def test_a_branch_is_compared_with_the_branch_it_goes_into(
+    repository: Callable[..., None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repository("VERSION = 1\n", "main")
+    repository("VERSION = 2\nx = 1\n", "lower")
+    repository("VERSION = 2\nx = 2\n")
+    assert versioned_files_before() == {METRICS: "VERSION = 1\n"}
+    assert main() == 0
+    monkeypatch.setenv("GITHUB_BASE_REF", "lower")
+    assert versioned_files_before() == {METRICS: "VERSION = 2\nx = 1\n"}
+    assert main() == 1
+
+
+def test_a_push_is_compared_with_the_commit_before_it(
+    repository: Callable[..., None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repository("VERSION = 1\n")
+    repository("VERSION = 2\nx = 1\n")
+    repository("VERSION = 2\nx = 2\n", "main")
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "push")
+    assert versioned_files_before() == {METRICS: "VERSION = 2\nx = 1\n"}
+    assert main() == 1

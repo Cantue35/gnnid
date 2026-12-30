@@ -53,9 +53,13 @@ class Metrics(Frozen):
     false_alarm_rate: Metric
 
 
-class ThresholdMetrics(Frozen):
-    """What a threshold that was chosen on other flows leads to."""
+class UnseenAttackMetrics(Frozen):
+    """How well attacks were noticed that no model has a name for (E15).
 
+    Recall and false alarms belong to a threshold that was chosen on other flows.
+    """
+
+    average_precision: Metric
     recall: Metric
     false_alarm_rate: Metric
 
@@ -94,17 +98,20 @@ def measure(
 
 def threshold_for(false_alarm_rate: float, benign_scores: np.ndarray) -> float:
     """The lowest threshold that at most this share of the benign scores exceeds."""
-    if not len(benign_scores):
-        raise ValueError("a threshold needs benign flows")
+    if not len(benign_scores) or not np.isfinite(benign_scores).all():
+        raise ValueError("a threshold needs benign flows, each with a finite score")
     allowed = int(false_alarm_rate * len(benign_scores))
     return float(np.sort(benign_scores)[::-1][min(allowed, len(benign_scores) - 1)])
 
 
-def measure_at(threshold: float, truth: np.ndarray, attack_score: np.ndarray) -> ThresholdMetrics:
+def measure_at(
+    threshold: float, truth: np.ndarray, attack_score: np.ndarray
+) -> UnseenAttackMetrics:
     """Call every flow an attack whose score exceeds the threshold."""
     _check(truth, truth, attack_score)
     alarm, benign = attack_score > threshold, truth == BENIGN
-    return ThresholdMetrics(
+    return UnseenAttackMetrics(
+        average_precision=_if_both_kinds(average_precision_score, ~benign, attack_score),
         recall=_share(int(alarm[~benign].sum()), int((~benign).sum()), "there is no attack flow"),
         false_alarm_rate=_share(
             int(alarm[benign].sum()), int(benign.sum()), "there is no benign flow"
@@ -152,4 +159,5 @@ def _if_both_kinds(
 ) -> Metric:
     if is_attack.all() or not is_attack.any():
         return Metric(undefined_because="it needs both attack flows and benign flows")
-    return Metric(value=float(metric(is_attack, score)))
+    # scikit-learn counts flows in the type of the score, and half precision ends at 65,504.
+    return Metric(value=float(metric(is_attack, score.astype(np.float64))))
