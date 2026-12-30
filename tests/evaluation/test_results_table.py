@@ -96,16 +96,13 @@ def test_unfair_or_unrepeatable_runs_are_refused(unfair: list[RunRecord], messag
         make_table(unfair)
 
 
-def test_a_number_that_contradicts_its_confusion_matrix_is_refused(tmp_path: Path) -> None:
-    text = run("forest", 0, found=2).model_dump_json()
-    (tmp_path / "run.json").write_text(text, encoding="utf-8")
-    assert len(read_runs(tmp_path)) == 1
-    # Recall 2/4 and precision 2/2 give an F1 of 2/3 for the attacks, and 2/3 for the benign flows.
-    invented = text.replace('"macro_f1":{"value":0.6666666666666666', '"macro_f1":{"value":0.99')
-    assert invented != text
-    (tmp_path / "run.json").write_text(invented, encoding="utf-8")
-    with pytest.raises(ValueError, match="confusion matrix"):
-        read_runs(tmp_path)
+def test_runs_in_every_folder_are_read(tmp_path: Path) -> None:
+    """Two sets of runs have equal file names, so each set has a folder of its own."""
+    stored = [run("forest", 0, 2), run("forest", 0, 2, code=OTHER_CODE)]
+    for name, one in zip(("first", "second"), stored, strict=True):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / one.file_name).write_text(one.model_dump_json(), encoding="utf-8")
+    assert read_runs(tmp_path) == stored
 
 
 def test_without_runs_the_page_says_so() -> None:

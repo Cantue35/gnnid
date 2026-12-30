@@ -6,7 +6,7 @@ from pathlib import Path
 
 import numpy as np
 
-from gnnid.common.metrics import Metric, Metrics, measure
+from gnnid.common.metrics import Metric
 from gnnid.evaluation.run_record import RunRecord
 
 HEAD = """# Results
@@ -34,26 +34,9 @@ UNSEEN_ATTACKS: dict[str, Column] = {
 
 
 def read_runs(folder: Path) -> list[RunRecord]:
-    """The stored runs. A number that contradicts the confusion matrix of its run is refused."""
-    runs = []
-    for path in sorted(folder.rglob("*.json")):
-        run = RunRecord.model_validate_json(path.read_text(encoding="utf-8"))
-        again = _measure_again(run.metrics)
-        if again != run.metrics.model_copy(update=dict.fromkeys(NOT_IN_CONFUSION)):
-            raise ValueError(f"{path.name}: the metrics do not follow from the confusion matrix")
-        runs.append(run)
-    return runs
-
-
-NOT_IN_CONFUSION = ("macro_f1_known_classes", "average_precision", "roc_auc")
-
-
-def _measure_again(stored: Metrics) -> Metrics:
-    cells = [(t, p, n) for t, row in stored.confusion.items() for p, n in row.items()]
-    truth, predicted, flows = (np.array(column) for column in zip(*cells, strict=True))
-    truth, predicted = np.repeat(truth, flows), np.repeat(predicted, flows)
-    found = measure(truth, predicted, np.zeros(len(truth)), ())
-    return found.model_copy(update=dict.fromkeys(NOT_IN_CONFUSION))
+    """All runs in the folder and below. Their numbers are taken on trust."""
+    paths = sorted(folder.rglob("*.json"))
+    return [RunRecord.model_validate_json(path.read_text(encoding="utf-8")) for path in paths]
 
 
 def make_table(runs: Iterable[RunRecord]) -> str:

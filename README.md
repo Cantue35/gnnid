@@ -25,9 +25,11 @@ The second command runs every check that CI runs.
 uv run python -m gnnid.main run
 ```
 
-This makes synthetic traffic, trains every model on it and writes one file per run to a new folder in
-`outputs/`, which git ignores. The `.json` files of a commit on `main` can be copied to `results/`. `uv run python -m gnnid.main table` turns them into
-[docs/results.md](docs/results.md).
+This makes synthetic traffic, trains every model on it and writes to a new folder in `outputs/`, which git
+ignores: for each run a `.json` file with its settings and metrics, and a `.parquet` file with its predictions.
+
+To store runs of a commit on `main`, copy their `.json` files to a new folder in `results/`. Then
+`uv run python -m gnnid.main table` makes [docs/results.md](docs/results.md) from everything in `results/`.
 
 ## Licence
 

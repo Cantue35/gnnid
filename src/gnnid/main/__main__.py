@@ -31,7 +31,7 @@ def run(seeds: Sequence[int], folder: Path) -> None:
     """The whole path on synthetic traffic: both splits, every model, every seed."""
     code = code_in_use()
     data = SyntheticFlows(seed=0).load()
-    folder.mkdir(parents=True)  # fails if it exists, because no run is ever overwritten (E17)
+    folder.mkdir(parents=True)  # this and "x" below fail instead of overwriting a run (E17)
     splits = (
         split_known_attacks(data),
         split_held_out(data, test=AttackClass.RECONNAISSANCE, validation=AttackClass.DOS),
@@ -42,16 +42,17 @@ def run(seeds: Sequence[int], folder: Path) -> None:
             for model in MODELS:
                 record, predictions = evaluate(task, model(), seed, code)
                 path = folder / record.file_name
-                path.write_text(
-                    record.model_dump_json(indent=2) + "\n", encoding="utf-8", newline="\n"
-                )
+                with path.open("x", encoding="utf-8", newline="\n") as file:
+                    file.write(record.model_dump_json(indent=2) + "\n")
                 predictions.write_parquet(path.with_suffix(".parquet"))
                 print(path)
 
 
 def table(results: Path, page: Path, *, check: bool) -> int:
     runs = read_runs(results)
-    elsewhere = [run.file_name for run in runs if not is_on_main(run.code.commit)]
+    elsewhere = [
+        f"{run.code.commit[:7]} {run.file_name}" for run in runs if not is_on_main(run.code.commit)
+    ]
     if elsewhere:
         print("Not made by a commit on main:", *elsewhere, sep="\n")
         return 1

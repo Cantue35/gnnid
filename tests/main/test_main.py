@@ -46,6 +46,9 @@ def test_the_page_has_to_match_the_stored_runs(tmp_path: Path) -> None:
     assert table(tmp_path, page, check=False) == 1
 
 
-def test_a_run_never_overwrites_another(tmp_path: Path) -> None:
+def test_a_run_never_overwrites_another(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(FileExistsError):
         run([0], tmp_path)
+    monkeypatch.setattr("gnnid.main.__main__.MODELS", MODELS[:1])
+    with pytest.raises(FileExistsError):
+        run([0, 0], tmp_path / "new")
