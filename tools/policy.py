@@ -95,7 +95,8 @@ def problems(path: str, size: int, all_paths: Collection[str]) -> list[str]:
 def unversioned_changes(before: Mapping[str, str], after: Mapping[str, str]) -> list[str]:
     """Which versions must be raised, given the text of each file before and after the change.
 
-    Comments and formatting may change freely. A file that did not exist before has no results yet.
+    Comments, docstrings and formatting may change freely. A file that did not exist before has no
+    results yet.
     """
     found = []
     for version_file, files in VERSIONED.items():
@@ -112,7 +113,12 @@ def unversioned_changes(before: Mapping[str, str], after: Mapping[str, str]) -> 
 
 
 def _code(text: str) -> str:
-    return ast.dump(ast.parse(text))
+    tree = ast.parse(text)
+    for node in ast.walk(tree):
+        documented = (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
+        if isinstance(node, documented) and ast.get_docstring(node) is not None:
+            del node.body[0]
+    return ast.dump(tree)
 
 
 def _version(text: str) -> int:
@@ -133,9 +139,16 @@ def files_in_git() -> list[str]:
 
 
 def versioned_files_before() -> dict[str, str]:
-    """The versioned files where this branch left the branch it will be merged into."""
-    target = os.environ.get("GITHUB_BASE_REF") or "main"
-    base = _git("merge-base", "HEAD", f"origin/{target}").strip()
+    """The versioned files where this branch left the branch it will be merged into.
+
+    After a merge into main that is the commit before it. Two pull requests can both raise a version
+    from 1 to 2, and only the second merge shows it.
+    """
+    if os.environ.get("GITHUB_EVENT_NAME") == "push":
+        base = _git("rev-parse", "HEAD^1").strip()
+    else:
+        target = os.environ.get("GITHUB_BASE_REF") or "main"
+        base = _git("merge-base", "HEAD", f"origin/{target}").strip()
     paths = sorted({path for files in VERSIONED.values() for path in files})
     there = _git("ls-tree", "-r", "-z", "--name-only", base, "--", *paths).split("\0")
     return {path: _git("show", f"{base}:{path}") for path in there if path}
