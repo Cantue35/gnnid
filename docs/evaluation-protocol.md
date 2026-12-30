@@ -27,14 +27,14 @@ They have separate manifests and separate tables. In both, training contains tra
 flows, from later blocks, and the results must say so. In the second split the model answers only "attack or benign",
 because it cannot name a class it never saw.
 
-A campaign can be too short to be cut into three parts with empty windows between them. Its whole block then goes to
-training, and the manifest names it as not tested.
+A block is cut only if each part keeps an attack after all drops, and if every campaign in its test is also in its
+training. Otherwise the whole block goes to training, and the manifest names its campaigns as not tested.
 
 ## Rules
 
 | Id | Rule |
 |---|---|
-| E1 | **Split by time, never at random.** Inside a block, training comes before validation and validation before test. The manifest records the hash of the data, the cuts, the counts per part and class, and a hash of the flow ids. Results with different splits never share a table |
+| E1 | **Split by time, never at random.** Inside a block, training comes before validation and validation before test. The manifest records the hash of the data, the cuts, the counts per part and class, and a hash of where every flow went. Results with different splits never share a table |
 | E2 | **Cuts lie on window borders**, with at least one empty window wherever two different parts meet. A flow that starts in one part and is still running when the next part begins is dropped, because its totals were measured partly during the next part. The manifest records how many were dropped, per class and part |
 | E3 | **Exact duplicates are removed before the split.** Exact means equal in every column of the source, times and label included. Rows that differ only in their times stay, because repeating is normal for an attack. The manifest counts the removed rows, and the test flows that have such a near-duplicate in training |
 | E4 | **Training never sees validation or test flows**, neither in graphs nor in host statistics, numbering of hosts or scaling. If every validation and test flow changes, all training inputs stay the same to the last byte |
