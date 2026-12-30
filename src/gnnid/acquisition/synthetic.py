@@ -27,7 +27,7 @@ MINUTES = 210
 
 # Address ranges reserved for documentation (RFC 5737).
 CLIENTS = [f"192.0.2.{i}" for i in range(1, 41)]
-SERVERS = [f"198.51.100.{i}" for i in range(1, 11)]
+SERVERS = [f"198.51.100.{i}" for i in range(1, 31)]
 OUTSIDE = "203.0.113.1"
 
 BENIGN_PER_MINUTE = 60
@@ -111,8 +111,7 @@ class SyntheticFlows:
     ) -> pl.DataFrame:
         attacker = OUTSIDE if self.outside_attacker else str(rng.choice(CLIENTS))
         if attack_class is AttackClass.RECONNAISSANCE:
-            others = [host for host in CLIENTS + SERVERS if host != attacker]
-            targets = rng.choice(others, SCAN_TARGETS, replace=False)
+            targets = rng.choice(SERVERS, SCAN_TARGETS, replace=False)
             return _rows(rng, np.full(SCAN_TARGETS, minute), attacker, targets)
 
         server = str(rng.choice(SERVERS))

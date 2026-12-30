@@ -47,7 +47,17 @@ def test_a_column_on_neither_list_is_rejected(column: str) -> None:
         (flows({}).cast({"start_us": pl.String}), r"wrong type in columns \['start_us'\]"),
         (flows({"src_addr": None}), r"empty values in columns \['src_addr'\]"),
         (flows({}, {}), "a flow id occurs twice"),
-        (flows({"end_us": 999}), "a flow ends before it starts"),
+        (flows({"src_addr": ""}), r"empty values in columns \['src_addr'\]"),
+        (flows(), "the table has no rows"),
+        (flows({"end_us": 999}), "small:0: ends before it starts"),
+        (flows({"duration_us": 2}), "small:0: has another duration"),
+        (flows({"fwd_packets": -1}), "small:0: has a negative feature"),
+        (flows({"bwd_bytes": -1}), "small:0: has a negative feature"),
+        (
+            flows({"fwd_packets": 0, "fwd_bytes": 0, "bwd_packets": 0, "bwd_bytes": 0}),
+            "small:0: has no packets",
+        ),
+        (flows({"bwd_packets": 0}), "small:0: has bytes without packets"),
     ],
 )
 def test_broken_flows_are_rejected_with_the_reason(broken: pl.DataFrame, message: str) -> None:
@@ -65,6 +75,25 @@ def test_attacks_and_only_attacks_belong_to_a_campaign(row: dict[str, object]) -
         check_labels(labels(row))
 
 
-def test_flows_and_labels_must_have_the_same_ids() -> None:
-    with pytest.raises(ValueError, match="same flow ids"):
-        FlowData(flows({}), labels({"flow_id": "small:1"}), ())
+def test_an_unknown_column_in_the_labels_is_rejected() -> None:
+    with pytest.raises(ValueError, match=r"unknown columns \['severity'\]"):
+        check_labels(labels({}).with_columns(severity=1))
+
+
+@pytest.mark.parametrize(
+    ("broken_flows", "broken_labels", "message"),
+    [
+        (flows({"fwd_packets": -1}), labels({}), "negative feature"),
+        (flows({}), labels({"campaign": "scan-1"}), "belongs to a campaign"),
+        (flows({}), labels({"flow_id": "small:1"}), "same flow ids"),
+        (flows({}), labels({}, {"flow_id": "small:1"}), "same flow ids"),
+        (flows({"flow_id": "small:2"}), labels({"flow_id": "small:2"}), "row of a source file"),
+        (flows({"flow_id": "other:0"}), labels({"flow_id": "other:0"}), "row of a source file"),
+        (flows({"flow_id": "small"}), labels({"flow_id": "small"}), "row of a source file"),
+    ],
+)
+def test_flow_data_checks_both_tables_and_their_ids(
+    broken_flows: pl.DataFrame, broken_labels: pl.DataFrame, message: str
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        FlowData(broken_flows, broken_labels, (SourceFile("small", "0" * 64, rows=2),))

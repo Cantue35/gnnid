@@ -6,11 +6,12 @@ import pytest
 from gnnid.acquisition.synthetic import (
     DUPLICATES,
     MINUTE_US,
+    OUTSIDE,
     SCAN_TARGETS,
     SELF_FLOWS,
     SyntheticFlows,
 )
-from gnnid.acquisition.tables import AttackClass, FlowData
+from gnnid.acquisition.tables import FEATURES, AttackClass, FlowData
 
 ATTACK = pl.col("attack_class") != AttackClass.BENIGN
 MINUTE = pl.col("start_us") // MINUTE_US
@@ -66,12 +67,29 @@ def test_only_a_scanner_contacts_many_hosts_in_a_minute(rows: pl.DataFrame) -> N
     assert contacted.filter(~pl.col("scans")).select(pl.col("hosts").max()).item() < SCAN_TARGETS
 
 
-@pytest.mark.parametrize("outside_attacker", [True, False])
-def test_the_address_gives_the_label_away_only_with_an_outside_attacker(
-    outside_attacker: bool,
-) -> None:
-    data = SyntheticFlows(seed=0, outside_attacker=outside_attacker).load()
+def test_each_flow_of_a_scan_looks_like_normal_traffic(rows: pl.DataFrame) -> None:
+    scan = rows.filter(pl.col("attack_class") == AttackClass.RECONNAISSANCE)
+    benign = rows.filter(~ATTACK)
+    medians = pl.col(*FEATURES).median()
+    assert scan.select(medians).row(0) == pytest.approx(benign.select(medians).row(0), rel=0.1)
+    unanswered = (pl.col("bwd_packets") == 0).mean()
+    assert scan.select(unanswered).item() == pytest.approx(0.05, abs=0.02)
+    assert benign.select(unanswered).item() == pytest.approx(0.05, abs=0.02)
+
+
+def test_a_flow_id_is_the_number_of_the_row(data: FlowData) -> None:
+    expected = [f"synthetic:{row}" for row in range(data.files[0].rows)]
+    assert data.flows["flow_id"].to_list() == expected
+
+
+def test_no_address_gives_the_label_away(rows: pl.DataFrame) -> None:
+    for address in ("src_addr", "dst_addr"):
+        attack_share = rows.group_by(address).agg(share=ATTACK.mean())["share"]
+        assert (attack_share < 0.5).all()
+
+
+def test_an_outside_attacker_gives_every_label_away() -> None:
+    data = SyntheticFlows(seed=0, outside_attacker=True).load()
     rows = data.flows.join(data.labels, on="flow_id")
-    attack_share = rows.group_by("src_addr").agg(share=ATTACK.mean())["share"]
-    assert attack_share.is_in([0.0, 1.0]).all() == outside_attacker
-    assert (attack_share.max() == 1.0) == outside_attacker
+    assert rows.filter(ATTACK)["src_addr"].unique().to_list() == [OUTSIDE]
+    assert OUTSIDE not in rows.filter(~ATTACK)["src_addr"]
