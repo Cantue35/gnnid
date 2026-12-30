@@ -14,6 +14,7 @@ CHECKS = {
     "types": ["pyrefly", "check"],
     "layers": ["lint-imports"],
     "policy": ["python", "tools/policy.py"],
+    "results": ["python", "-m", "gnnid.main", "table", "--check"],
     "tests": ["pytest", "-q"],
 }
 

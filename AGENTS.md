@@ -11,6 +11,7 @@ see no graph, and compares them fairly. A result that looks too good is usually 
 | Run every check that CI runs | `uv run tools/check.py` |
 | Fix lint, then format | `uv run ruff check --fix`, then `uv run ruff format` |
 | Run one test | `uv run pytest tests/common/test_seeds.py -k repeat` |
+| Run every model on synthetic traffic | `uv run python -m gnnid.main run --seeds 0` |
 | Add a package | `uv add NAME`, and give the reason in the pull request |
 
 They work the same in PowerShell, on Linux and on a Mac. Run the check command before every push. Never skip,
