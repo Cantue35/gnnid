@@ -85,8 +85,9 @@ def test_a_change_that_decides_results_needs_a_higher_version(
         ({METRICS: "VERSION = 1\nx = 1\n"}, {METRICS: "VERSION = 1\n\nx = 1  # why\n"}),
         ({SPLIT: "x = 1", MANIFEST: "VERSION = 1"}, {SPLIT: "x = 2", MANIFEST: "VERSION = 2"}),
         ({}, {METRICS: "VERSION = 1\n"}),
+        ({SPLIT: "x = 1"}, {SPLIT: "x = 2", MANIFEST: "VERSION = 1"}),
     ],
-    ids=["raised", "only a comment", "raised in another file", "new file"],
+    ids=["raised", "only a comment", "raised in another file", "new file", "first version"],
 )
 def test_other_changes_need_no_new_version(before: dict[str, str], after: dict[str, str]) -> None:
     assert unversioned_changes(before, after) == []
