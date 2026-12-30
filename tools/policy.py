@@ -1,9 +1,11 @@
-"""Rejects files that do not belong in this repository: uv run tools/policy.py"""
+"""Rejects files that do not belong here, and silent changes of results: uv run tools/policy.py"""
 
+import ast
+import os
 import re
 import subprocess
 import sys
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -50,6 +52,17 @@ WORKING_PAPER = re.compile(
 COPY = re.compile(r"([-_. ](final|old|new|backup|copy)|\(\d+\)|\.(bak|orig))$", re.IGNORECASE)
 NUMBERED = re.compile(r"[-_. ]v\d+$", re.IGNORECASE)
 
+# Code that decides what a result means, by the file that holds its VERSION. Results of different
+# versions are never compared, so a change must raise the number.
+VERSIONED = {
+    "src/gnnid/graph/split_manifest.py": [
+        "src/gnnid/graph/cleaning.py",
+        "src/gnnid/graph/split.py",
+        "src/gnnid/graph/split_manifest.py",
+    ],
+    "src/gnnid/common/metrics.py": ["src/gnnid/common/metrics.py"],
+}
+
 
 def problems(path: str, size: int, all_paths: Collection[str]) -> list[str]:
     """Why the file must not be committed. Paths are relative to the root, with forward slashes."""
@@ -79,11 +92,53 @@ def problems(path: str, size: int, all_paths: Collection[str]) -> list[str]:
     return found
 
 
+def unversioned_changes(before: Mapping[str, str], after: Mapping[str, str]) -> list[str]:
+    """Which versions must be raised, given the text of each file before and after the change.
+
+    Comments and formatting may change freely. A file that did not exist before has no results yet.
+    """
+    found = []
+    for version_file, files in VERSIONED.items():
+        changed = [
+            path
+            for path in files
+            if path in before and (path not in after or _code(before[path]) != _code(after[path]))
+        ]
+        if version_file not in before or not changed:
+            continue
+        if _version(after.get(version_file, "")) <= _version(before[version_file]):
+            found.append(f"{', '.join(changed)} changed: raise VERSION in {version_file}")
+    return found
+
+
+def _code(text: str) -> str:
+    return ast.dump(ast.parse(text))
+
+
+def _version(text: str) -> int:
+    found = re.search(r"^VERSION = (\d+)", text, re.MULTILINE)
+    return int(found.group(1)) if found else 0
+
+
+def _git(*arguments: str) -> str:
+    return subprocess.run(
+        ["git", *arguments], cwd=ROOT, capture_output=True, encoding="utf-8", check=True
+    ).stdout
+
+
 def files_in_git() -> list[str]:
     """Tracked files and new files that are not ignored, so a mistake shows before the commit."""
-    command = ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"]
-    listed = subprocess.run(command, cwd=ROOT, capture_output=True, encoding="utf-8", check=True)
-    return sorted(path for path in set(listed.stdout.split("\0")) if (ROOT / path).is_file())
+    listed = _git("ls-files", "-z", "--cached", "--others", "--exclude-standard")
+    return sorted(path for path in set(listed.split("\0")) if (ROOT / path).is_file())
+
+
+def versioned_files_before() -> dict[str, str]:
+    """The versioned files where this branch left the branch it will be merged into."""
+    target = os.environ.get("GITHUB_BASE_REF") or "main"
+    base = _git("merge-base", "HEAD", f"origin/{target}").strip()
+    paths = sorted({path for files in VERSIONED.values() for path in files})
+    there = _git("ls-tree", "-r", "-z", "--name-only", base, "--", *paths).split("\0")
+    return {path: _git("show", f"{base}:{path}") for path in there if path}
 
 
 def main() -> int:
@@ -93,7 +148,10 @@ def main() -> int:
         for path in paths
         for problem in problems(path, (ROOT / path).stat().st_size, paths)
     ]
-    print("\n".join(found) if found else "No forbidden files.")
+    before = versioned_files_before()
+    after = {path: (ROOT / path).read_text(encoding="utf-8") for path in before if path in paths}
+    found += unversioned_changes(before, after)
+    print("\n".join(found) if found else "No forbidden files and no silent change of results.")
     return 1 if found else 0
 
 

@@ -1,6 +1,6 @@
 import pytest
 
-from tools.policy import MAX_BYTES, problems
+from tools.policy import MAX_BYTES, ROOT, VERSIONED, problems, unversioned_changes
 
 
 @pytest.mark.parametrize(
@@ -56,3 +56,43 @@ def test_a_numbered_file_is_a_copy_only_next_to_its_original() -> None:
 def test_size_limit_is_exact() -> None:
     assert problems("uv.lock", MAX_BYTES, []) == []
     assert problems("uv.lock", MAX_BYTES + 1, []) == ["larger than 1,000,000 bytes"]
+
+
+METRICS = "src/gnnid/common/metrics.py"
+SPLIT, MANIFEST = "src/gnnid/graph/split.py", "src/gnnid/graph/split_manifest.py"
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        ({METRICS: "VERSION = 1\nx = 1\n"}, {METRICS: "VERSION = 1\nx = 2\n"}),
+        ({METRICS: "VERSION = 2\nx = 1\n"}, {METRICS: "VERSION = 1\nx = 2\n"}),
+        ({METRICS: "VERSION = 1\nx = 1\n"}, {}),
+        ({SPLIT: "x = 1", MANIFEST: "VERSION = 1"}, {SPLIT: "x = 2", MANIFEST: "VERSION = 1"}),
+    ],
+    ids=["same version", "lower version", "file removed", "version in another file"],
+)
+def test_a_change_that_decides_results_needs_a_higher_version(
+    before: dict[str, str], after: dict[str, str]
+) -> None:
+    assert len(unversioned_changes(before, after)) == 1
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        ({METRICS: "VERSION = 1\nx = 1\n"}, {METRICS: "VERSION = 2\nx = 2\n"}),
+        ({METRICS: "VERSION = 1\nx = 1\n"}, {METRICS: "VERSION = 1\n\nx = 1  # why\n"}),
+        ({SPLIT: "x = 1", MANIFEST: "VERSION = 1"}, {SPLIT: "x = 2", MANIFEST: "VERSION = 2"}),
+        ({}, {METRICS: "VERSION = 1\n"}),
+    ],
+    ids=["raised", "only a comment", "raised in another file", "new file"],
+)
+def test_other_changes_need_no_new_version(before: dict[str, str], after: dict[str, str]) -> None:
+    assert unversioned_changes(before, after) == []
+
+
+def test_every_versioned_file_exists_and_has_its_version() -> None:
+    for version_file, files in VERSIONED.items():
+        assert "\nVERSION = " in (ROOT / version_file).read_text(encoding="utf-8")
+        assert all((ROOT / path).is_file() for path in files)
