@@ -25,6 +25,7 @@ The design was written before the first tests. Its next version should follow th
 |---|---|---|
 | Python 3.11 | Python 3.13 | Current NumPy, scikit-learn and XGBoost need 3.12 or later |
 | Flows arrive as a stream of objects | They arrive as typed tables | Millions of objects are too slow, and all models need the same table |
+| A generator makes synthetic graphs | It makes synthetic flows | The same path is then tested from the first step |
 | pandas and NetworkX | Polars and arrays | Memory and speed |
 | CICFlowMeter 4.0 extracts flows | Not decided | The tool, the dataset and the features depend on each other and are chosen together |
 | Every class is in training, validation and test | True for known attacks, unless a campaign is too short to be cut. A second split holds out whole campaigns | A model that must notice an unseen attack needs a class that is missing in training |
