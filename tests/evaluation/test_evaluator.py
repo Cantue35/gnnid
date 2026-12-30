@@ -1,3 +1,6 @@
+from collections.abc import Sequence
+
+import numpy as np
 import pytest
 
 from gnnid.acquisition.synthetic import SyntheticFlows
@@ -7,7 +10,21 @@ from gnnid.evaluation.evaluator import evaluate, make_task
 from gnnid.evaluation.run_record import RunRecord, hash_predictions
 from gnnid.graph.split import split_held_out
 from gnnid.graph.split_manifest import Part
-from gnnid.model.lookup import BestColumn
+from gnnid.graph.window_graphs import WindowGraph
+from gnnid.model.detector import Examples, Predictions
+
+
+class Witness:
+    """A model that remembers what it was given. Its score is the size of a flow."""
+
+    name = "witness"
+
+    def fit(self, training: Examples, validation: Examples, seed: int) -> None:
+        self.given = (training, validation, seed)
+
+    def predict(self, graphs: Sequence[WindowGraph]) -> Predictions:
+        score = np.concatenate([graph.features[:, 3] for graph in graphs])
+        return Predictions(np.where(score > 0, "dos", "benign"), score)
 
 
 @pytest.mark.tc("TC-12")
@@ -15,8 +32,9 @@ def test_every_number_can_be_calculated_again_from_the_predictions() -> None:
     data = SyntheticFlows(seed=0).load()
     split = split_held_out(data, AttackClass.DOS, AttackClass.RECONNAISSANCE)
     task = make_task("synthetic", data, split)
-    model = BestColumn()
+    model = Witness()
     record, predictions = evaluate(task, model, seed=3)
+    assert model.given == (task.parts[Part.TRAINING], task.parts[Part.VALIDATION], 3)
 
     truth = predictions.join(data.labels, on="flow_id", maintain_order="left", validate="1:1")
     classes = truth["attack_class"].to_numpy().astype(str)

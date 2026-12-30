@@ -56,7 +56,8 @@ def test_runs_that_cannot_be_compared_never_share_a_table(change: dict[str, obje
 
 def test_a_metric_that_is_undefined_shows_its_reason() -> None:
     only_attacks = measure_at(0.5, np.array(["dos"]), np.array([1.0]))
-    text = make_table([run("forest", 0, 1, unseen_attacks=only_attacks)])
+    # One seed without a value is enough. An average over the others would hide it.
+    text = make_table([run("forest", 0, 1, unseen_attacks=only_attacks), run("forest", 1, 1)])
     assert "| there is no benign flow |" in text
 
 
