@@ -8,6 +8,8 @@ Why the project is built the way it is. Add a row when a decision would surprise
 | A host is an address, never an address with a port | Address and port together make almost every node unique, with no neighbours |
 | No learned value per host | It would memorise which hosts attack |
 | One graph per window, with only the hosts active in it | Later traffic cannot change earlier graphs, and memory stays small |
+| Hosts are numbered inside each window, in order of appearance | The numbers then depend neither on addresses (E9) nor on other windows (E4) |
+| Features are scaled after taking the logarithm | Bytes and durations differ by factors of a million, so a few huge flows would decide everything |
 | Three tables, joined by flow id: flows, labels, split | The graph builder never receives a label (E5), and the window length can change without touching the flows |
 | Exact duplicates are removed, near-duplicates stay | See E3 |
 | The destination port is no feature | It names the attacked service, so a model could learn the port instead of the behaviour |
