@@ -1,5 +1,4 @@
 import numpy as np
-import pytest
 
 from gnnid.common.metrics import measure
 from gnnid.graph.split_manifest import Part
@@ -60,7 +59,6 @@ def attack_ranking(rule: Detector, *, outside_attacker: bool) -> float:
     return precision.value
 
 
-@pytest.mark.tc("TC-13")
 def test_the_address_pair_gives_attacks_away_only_if_the_attacker_has_its_own_address() -> None:
     assert attack_ranking(address_pair(), outside_attacker=True) > 0.8
     assert attack_ranking(address_pair(), outside_attacker=False) < 0.4

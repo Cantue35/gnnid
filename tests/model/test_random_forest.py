@@ -1,5 +1,4 @@
 import numpy as np
-import pytest
 
 from gnnid.common.metrics import measure
 from gnnid.common.seeds import generator
@@ -8,7 +7,6 @@ from gnnid.model.random_forest import RandomForest
 from tests.examples import examples, synthetic_parts
 
 
-@pytest.mark.tc("TC-07")
 def test_the_forest_finds_floods_but_not_scans() -> None:
     parts = synthetic_parts()
     forest = RandomForest()

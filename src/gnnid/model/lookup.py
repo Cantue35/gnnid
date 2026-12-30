@@ -63,21 +63,27 @@ def address_pair() -> Lookup:
 
 
 class BestColumn:
-    """A small decision tree on the one feature that does best on the validation part."""
+    """A small decision tree on the one feature that ranks the attacks of the validation part best.
+
+    Average precision decides, because it also works for an attack that training does not have.
+    """
 
     name = "best single column"
 
     def fit(self, training: Examples, validation: Examples, seed: int) -> None:
         del seed  # with a single column there is nothing to draw
-        known, features = set(training.classes), features_of(training.graphs)
+        features = features_of(training.graphs)
         best = -1.0
         for column in range(len(FEATURES)):
             tree = DecisionTreeClassifier(max_leaf_nodes=16, random_state=0)
             tree.fit(features[:, [column]], training.classes)
             found = self._predict(tree, column, validation.graphs)
-            f1 = measure(validation.classes, found.classes, found.attack_score, known).macro_f1
-            if f1.value is not None and f1.value > best:
-                best, self._tree, self.column = f1.value, tree, column
+            scored = measure(validation.classes, found.classes, found.attack_score, ())
+            ranking = scored.average_precision.value
+            if ranking is None:
+                raise ValueError("choosing a column needs attacks and benign flows in validation")
+            if ranking > best:
+                best, self._tree, self.column = ranking, tree, column
 
     def predict(self, graphs: Sequence[WindowGraph]) -> Predictions:
         return self._predict(self._tree, self.column, graphs)
