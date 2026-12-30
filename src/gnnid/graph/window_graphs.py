@@ -6,7 +6,7 @@ from dataclasses import dataclass
 import numpy as np
 import polars as pl
 
-from gnnid.acquisition.tables import check_flows
+from gnnid.acquisition.tables import FEATURES, check_flows
 from gnnid.graph.scaling import Scaler
 from gnnid.graph.split_manifest import Part
 
@@ -37,8 +37,16 @@ class PreparedFlows:
 def prepare(flows: pl.DataFrame, split: pl.DataFrame) -> PreparedFlows:
     """Scale the flows and build the graphs of each part on its own."""
     check_flows(flows)  # also refuses a table with labels in it
-    rows = flows.join(split, on="flow_id").sort("window", "start_us", "flow_id")
+    rows = (
+        flows.select("flow_id", "start_us", "src_addr", "dst_addr", *FEATURES)
+        .join(split.select("flow_id", "window", "part"), on="flow_id", validate="1:1")
+        .sort("start_us", "flow_id")
+    )
+    if len(rows) != len(split) or not rows["window"].is_sorted():
+        raise ValueError("the split was made from other flows")
     by_part = {part: rows.filter(pl.col("part") == part) for part in Part}
+    if by_part[Part.TRAINING].is_empty():
+        raise ValueError("the split has no training flows")
     scaler = Scaler.fit(by_part[Part.TRAINING])
     graphs = {part: tuple(_graphs(of_part, scaler)) for part, of_part in by_part.items()}
     return PreparedFlows(scaler, graphs)

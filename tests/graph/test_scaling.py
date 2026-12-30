@@ -1,4 +1,5 @@
 import numpy as np
+import pytest
 
 from gnnid.graph.scaling import Scaler
 from tests.tables import flow, flow_data
@@ -14,6 +15,10 @@ def test_scaling_worked_out_by_hand() -> None:
     np.testing.assert_allclose(scaler.transform(training)[:, column], [-1, 1], atol=1e-6)
 
 
-def test_a_feature_that_never_changes_becomes_zero() -> None:
-    training = flow_data([flow(0), flow(1)]).flows
-    assert (Scaler.fit(training).transform(training) == 0).all()
+@pytest.mark.parametrize("size", range(180, 200))
+def test_a_feature_that_never_changes_becomes_zero(size: int) -> None:
+    training = flow_data([flow(minute, fwd_bytes=size) for minute in range(10)]).flows
+    scaler = Scaler.fit(training)
+    assert (scaler.transform(training) == 0).all()
+    slightly_larger = scaler.transform(flow_data([flow(11, fwd_bytes=size + 1)]).flows)
+    assert 0 < slightly_larger[0, 3] < 0.01

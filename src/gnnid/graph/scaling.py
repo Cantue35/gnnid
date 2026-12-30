@@ -23,9 +23,13 @@ class Scaler:
     @classmethod
     def fit(cls, training_flows: pl.DataFrame) -> Self:
         values = _logarithm(training_flows)
-        deviation = values.std(axis=0)
-        # A feature that never changes says nothing. Dividing by 1 leaves it at 0.
-        return cls(mean=values.mean(axis=0), deviation=np.where(deviation == 0, 1, deviation))
+        # A feature that never changes has to become 0. Its computed deviation is often about 1e-16
+        # instead of 0, and dividing by that would turn a small change in the test into billions.
+        constant = values.min(axis=0) == values.max(axis=0)
+        return cls(
+            mean=np.where(constant, values[0], values.mean(axis=0)),
+            deviation=np.where(constant, 1, values.std(axis=0)),
+        )
 
     def transform(self, flows: pl.DataFrame) -> np.ndarray:
         """One row per flow and one column per feature, in the order of FEATURES."""
