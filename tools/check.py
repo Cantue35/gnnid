@@ -13,6 +13,7 @@ CHECKS = {
     "lint": ["ruff", "check"],
     "types": ["pyrefly", "check"],
     "layers": ["lint-imports"],
+    "policy": ["python", "tools/policy.py"],
     "tests": ["pytest", "-q"],
 }
 
