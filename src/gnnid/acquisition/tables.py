@@ -25,7 +25,6 @@ class SourceRule(StrEnum):
     """How it was decided which side of a flow is the source, most reliable first."""
 
     SYN = "syn"
-    EARLIER_RECORD = "earlier_record"
     PORT = "port"
     FIRST_PACKET = "first_packet"
 
@@ -83,15 +82,41 @@ class FlowData:
     def __post_init__(self) -> None:
         check_flows(self.flows)
         check_labels(self.labels)
-        if set(self.flows["flow_id"]) != set(self.labels["flow_id"]):
+        if not self.flows["flow_id"].sort().equals(self.labels["flow_id"].sort()):
             raise ValueError("flows and labels do not have the same flow ids")
+        self._check_ids_lead_to_files()
+
+    def _check_ids_lead_to_files(self) -> None:
+        files = pl.DataFrame(
+            [(file.name, file.rows) for file in self.files],
+            schema={"name": pl.String, "rows": pl.Int64},
+            orient="row",
+        )
+        ids = self.flows["flow_id"].str.extract_groups(r"^(?<name>.+):(?<row>\d+)$").struct.unnest()
+        rows = ids.join(files, on="name", how="left")
+        exists = pl.col("row").cast(pl.Int64) < pl.col("rows")
+        if not rows.select(exists.fill_null(value=False).all()).item():
+            raise ValueError("a flow id does not name a row of a source file")
 
 
 def check_flows(flows: pl.DataFrame) -> None:
     """Raise ValueError unless `flows` is a valid flow table, without labels or unknown columns."""
     _check_columns(flows, FLOWS, may_be_empty=())
-    if (flows["end_us"] < flows["start_us"]).any():
-        raise ValueError("flows: a flow ends before it starts")
+    mistakes = {
+        "ends before it starts": pl.col("end_us") < pl.col("start_us"),
+        "has another duration than its times": (
+            pl.col("duration_us") != pl.col("end_us") - pl.col("start_us")
+        ),
+        "has a negative feature": pl.any_horizontal(pl.col(*FEATURES) < 0),
+        "has no packets": pl.col("fwd_packets") + pl.col("bwd_packets") == 0,
+        "has bytes without packets": pl.any_horizontal(
+            (pl.col(f"{way}_packets") == 0) & (pl.col(f"{way}_bytes") > 0) for way in ("fwd", "bwd")
+        ),
+    }
+    for mistake, found in mistakes.items():
+        broken = flows.filter(found)
+        if not broken.is_empty():
+            raise ValueError(f"{len(broken)} flows, such as {broken['flow_id'][0]}: {mistake}")
 
 
 def check_labels(labels: pl.DataFrame) -> None:
@@ -110,7 +135,14 @@ def _check_columns(table: pl.DataFrame, schema: Schema, may_be_empty: tuple[str,
     wrong = [name for name, dtype in schema.items() if table.schema[name] != dtype]
     if wrong:
         raise ValueError(f"wrong type in columns {wrong}")
-    empty = [name for name in schema if name not in may_be_empty and table[name].has_nulls()]
+    if table.is_empty():
+        raise ValueError("the table has no rows")
+    empty = [
+        name
+        for name, dtype in schema.items()
+        if (name not in may_be_empty and table[name].has_nulls())
+        or (dtype == pl.String and (table[name] == "").any())
+    ]
     if empty:
         raise ValueError(f"empty values in columns {empty}")
     if table["flow_id"].is_duplicated().any():
