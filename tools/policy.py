@@ -10,14 +10,36 @@ ROOT = Path(__file__).resolve().parent.parent
 MAX_BYTES = 1_000_000
 
 FORBIDDEN_SUFFIXES = {
-    "data": ".arrow .csv .db .feather .h5 .hdf5 .jsonl .npy .npz .parquet .sqlite .tsv".split(),
-    "a packet capture": ".cap .pcap .pcapng".split(),
-    "a model or pickled object": ".ckpt .joblib .onnx .pickle .pkl .pt .pth .safetensors".split(),
-    "an archive": ".7z .bz2 .gz .rar .tar .tgz .xz .zip .zst".split(),
-    "a document": ".doc .docx .pdf .ppt .pptx .xls .xlsx".split(),
+    "data": [
+        ".arrow",
+        ".csv",
+        ".db",
+        ".feather",
+        ".h5",
+        ".hdf5",
+        ".jsonl",
+        ".npy",
+        ".npz",
+        ".parquet",
+        ".sqlite",
+        ".tsv",
+    ],
+    "a packet capture": [".cap", ".pcap", ".pcapng"],
+    "a model or pickled object": [
+        ".ckpt",
+        ".joblib",
+        ".onnx",
+        ".pickle",
+        ".pkl",
+        ".pt",
+        ".pth",
+        ".safetensors",
+    ],
+    "an archive": [".7z", ".bz2", ".gz", ".rar", ".tar", ".tgz", ".xz", ".zip", ".zst"],
+    "a document": [".doc", ".docx", ".pdf", ".ppt", ".pptx", ".xls", ".xlsx"],
     "a notebook": [".ipynb"],
-    "a font": ".otf .ttf .woff .woff2".split(),
-    "a key": ".key .p12 .pem".split(),
+    "a font": [".otf", ".ttf", ".woff", ".woff2"],
+    "a key": [".key", ".p12", ".pem"],
 }
 
 MARKDOWN = re.compile(r"(README|AGENTS|CLAUDE)\.md|docs/[a-z0-9-]+\.md|\.github/.+\.md")
