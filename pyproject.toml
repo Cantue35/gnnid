@@ -1,0 +1,103 @@
+[project]
+name = "gnnid"
+version = "0.0.0"
+description = "Network attack detection on flow graphs, compared with non-graph models"
+readme = "README.md"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+  "numpy",
+  "polars",
+  "pydantic",
+  "scikit-learn",
+  "torch-geometric==2.8.1",
+]
+
+[dependency-groups]
+dev = ["hypothesis", "import-linter", "pyrefly", "pytest", "ruff"]
+# torch-geometric 2.8.1 cannot be imported with torch 2.16. Raise both together.
+cpu = ["torch==2.14.1"]
+cu130 = ["torch==2.14.1 ; sys_platform == 'linux'"]
+
+[build-system]
+requires = ["uv_build"]
+build-backend = "uv_build"
+
+[tool.uv]
+required-version = ">=0.13"
+# A plain `uv sync` installs torch for the CPU. On a GPU machine:
+# uv sync --frozen --no-group cpu --group cu130
+default-groups = ["dev", "cpu"]
+conflicts = [[{ group = "cpu" }, { group = "cu130" }]]
+environments = [
+  "sys_platform == 'linux' and platform_machine == 'x86_64'",
+  "sys_platform == 'linux' and platform_machine == 'aarch64'",
+  "sys_platform == 'darwin' and platform_machine == 'arm64'",
+  "sys_platform == 'win32' and platform_machine == 'AMD64'",
+]
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu", group = "cpu" }, { index = "pytorch-cu130", group = "cu130" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[[tool.uv.index]]
+name = "pytorch-cu130"
+url = "https://download.pytorch.org/whl/cu130"
+explicit = true
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+# PLW1514 (encoding of opened files) is a preview rule; no other preview rule is switched on.
+preview = true
+explicit-preview-rules = true
+# extend-select keeps Ruff's defaults, which already flag swallowed errors.
+extend-select = [
+  "ANN", "ARG", "B904", "B905", "C901", "ERA001", "NPY002", "PGH003", "PGH004", "PLC0415",
+  "PLR0913", "PLR0915", "PLW1514", "PT011", "PT012", "RUF102", "RUF103", "T20", "TID251",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tools/*" = ["T20"] # command line scripts print
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"sklearn.model_selection.train_test_split".msg = "Splits are fixed. Read the split manifest instead."
+"sklearn.model_selection.KFold".msg = "Splits are fixed. Read the split manifest instead."
+"sklearn.model_selection.StratifiedKFold".msg = "Splits are fixed. Read the split manifest instead."
+"sklearn.model_selection.ShuffleSplit".msg = "Splits are fixed. Read the split manifest instead."
+"sklearn.model_selection.StratifiedShuffleSplit".msg = "Splits are fixed. Read the split manifest instead."
+"sklearn.model_selection.cross_val_score".msg = "Splits are fixed. Read the split manifest instead."
+"sklearn.model_selection.GridSearchCV".msg = "Splits are fixed. Read the split manifest instead."
+"sklearn.model_selection.RandomizedSearchCV".msg = "Splits are fixed. Read the split manifest instead."
+"torch.utils.data.random_split".msg = "Splits are fixed. Read the split manifest instead."
+"torch_geometric.transforms.RandomLinkSplit".msg = "Splits are fixed. Read the split manifest instead."
+"torch_geometric.transforms.RandomNodeSplit".msg = "Splits are fixed. Read the split manifest instead."
+
+[tool.pyrefly]
+preset = "default"
+project-includes = ["src", "tests", "tools"]
+
+[tool.importlinter]
+root_package = "gnnid"
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "Each layer imports only layers below it"
+type = "layers"
+containers = ["gnnid"]
+layers = ["main", "evaluation", "model", "graph", "acquisition", "common"]
+exhaustive = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+strict = true
+filterwarnings = [
+  "error",
+  # Both come from inside PyG 2.8.1. Remove a line when PyG no longer needs it.
+  "ignore:`torch.jit.script` is deprecated:FutureWarning",
+  "ignore:Failing to pass a value to the 'type_params' parameter:DeprecationWarning",
+]

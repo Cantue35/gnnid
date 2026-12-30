@@ -1,0 +1,3 @@
+# Line ends are LF everywhere, also on Windows: hashes depend on them.
+* text=auto eol=lf
+uv.lock linguist-generated=true

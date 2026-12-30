@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+.hypothesis/
+.pytest_cache/
+.ruff_cache/
+
+# Datasets, models and predictions stay outside git.
+/data/
+/outputs/
