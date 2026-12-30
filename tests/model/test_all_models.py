@@ -7,6 +7,7 @@ import pytest
 
 from gnnid.common.seeds import generator
 from gnnid.model.detector import Detector, Examples
+from gnnid.model.graph_network import GraphNetwork
 from gnnid.model.lookup import BestColumn, address_pair, majority_class
 from gnnid.model.random_forest import RandomForest
 from tests.examples import examples
@@ -24,7 +25,9 @@ def two_kinds_of_flows(attack_class: str) -> Examples:
     return examples(flows, is_attack[:, None] + noise)
 
 
-@pytest.mark.parametrize("model", [majority_class, address_pair, BestColumn, RandomForest])
+@pytest.mark.parametrize(
+    "model", [majority_class, address_pair, BestColumn, RandomForest, GraphNetwork]
+)
 def test_a_model_learns_nothing_from_the_labels_of_the_validation_part(
     model: Callable[[], Detector],
 ) -> None:
