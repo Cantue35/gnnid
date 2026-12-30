@@ -50,6 +50,11 @@ def test_the_best_column_is_chosen_on_validation() -> None:
     assert rule.predict(examples(flows, last).graphs).classes.tolist() == ["benign", "dos"] * 4
 
 
+def test_a_column_cannot_be_chosen_without_attacks_in_validation() -> None:
+    with pytest.raises(ValueError, match="needs attacks and benign flows"):
+        BestColumn().fit(TRAINING, examples([("a", "b", "benign")] * 2), seed=0)
+
+
 def attack_ranking(rule: Detector, *, outside_attacker: bool) -> float:
     parts = synthetic_parts(outside_attacker=outside_attacker)
     rule.fit(parts[Part.TRAINING], parts[Part.VALIDATION], seed=0)
@@ -60,7 +65,6 @@ def attack_ranking(rule: Detector, *, outside_attacker: bool) -> float:
     return precision.value
 
 
-@pytest.mark.tc("TC-13")
 def test_the_address_pair_gives_attacks_away_only_if_the_attacker_has_its_own_address() -> None:
     assert attack_ranking(address_pair(), outside_attacker=True) > 0.8
     assert attack_ranking(address_pair(), outside_attacker=False) < 0.4
