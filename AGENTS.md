@@ -28,6 +28,8 @@ The tests of `src/gnnid/graph/x.py` are in `tests/graph/test_x.py`.
 |---|---|
 | Any small function with its test | `src/gnnid/common/seeds.py`, `tests/common/test_seeds.py` |
 | A source of flows | `src/gnnid/acquisition/synthetic.py`, `tests/acquisition/test_synthetic.py` |
+| A step that changes tables | `src/gnnid/graph/cleaning.py`, `tests/graph/test_cleaning.py` |
+| A test with a table worked out by hand | `tests/graph/test_split.py`, with the helpers in `tests/tables.py` |
 | A repository rule | `tools/policy.py`, `tests/tools/test_policy.py` |
 
 If other code differs from an example in this table, the example wins.
@@ -37,7 +39,7 @@ If other code differs from an example in this table, the example wins.
 | Topic | File |
 |---|---|
 | Splits, features, metrics, comparisons | `docs/evaluation-protocol.md` |
-| Columns of the flow and label tables | `docs/flow-tables.md` |
+| Columns of the flow, label and split tables | `docs/flow-tables.md` |
 | Requirement and test ids (UC, NFR, TC) | `docs/requirements.md` |
 | Why it is built this way | `docs/decisions.md` |
 

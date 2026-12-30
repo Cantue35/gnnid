@@ -1,7 +1,7 @@
 # Flow tables
 
 Every flow source delivers the same tables, and everything else in the system starts from them. They are defined
-and checked in `src/gnnid/acquisition/tables.py`. A third table, the split, says which part a flow belongs to.
+and checked in `src/gnnid/acquisition/tables.py`.
 
 ## Flows
 
@@ -46,3 +46,15 @@ backward values), and notes the rule in `source_rule`:
 | `campaign` | The attack this flow belongs to. Empty for benign flows, and only for them |
 
 Labels are in their own table, so that code that builds graphs and features never receives them.
+
+## Split
+
+`assign_parts` in `src/gnnid/graph/split.py` makes this table from the flows and a split manifest. Flows that the
+split drops are not in it.
+
+| Column | Meaning |
+|---|---|
+| `flow_id` | As above |
+| `window` | Number of the window in which the flow starts, counted from 1970 |
+| `block` | Number of the block, from 0 in order of time |
+| `part` | `training`, `validation` or `test` |
