@@ -20,7 +20,8 @@ class RandomForest:
             n_jobs=-1,
         )
         self._forest.fit(features_of(training.graphs), training.classes)
-        # Threads add up the trees in any order, which changes the last digits of a score.
+        # Threads add up the trees in any order. Where equal flows have different classes, that
+        # changes the last digits of a score.
         self._forest.set_params(n_jobs=1)
 
     def predict(self, graphs: Sequence[WindowGraph]) -> Predictions:

@@ -2,9 +2,10 @@ import numpy as np
 import pytest
 
 from gnnid.common.metrics import measure
+from gnnid.common.seeds import generator
 from gnnid.graph.split_manifest import Part
 from gnnid.model.random_forest import RandomForest
-from tests.examples import synthetic_parts
+from tests.examples import examples, synthetic_parts
 
 
 @pytest.mark.tc("TC-07")
@@ -30,3 +31,15 @@ def test_the_seed_decides_every_score() -> None:
         scores.append(forest.predict(parts[Part.TEST].graphs).attack_score)
     np.testing.assert_array_equal(scores[0], scores[1])
     assert (scores[0] != scores[2]).any()
+
+
+def test_scores_repeat_exactly_when_equal_flows_have_different_classes() -> None:
+    rng = generator(0, "equal flows")
+    classes = rng.choice(["benign", "dos", "botnet"], 5_000)
+    features = rng.integers(0, 3, (5_000, 5)).astype(float)
+    flows = examples([("a", "b", str(name)) for name in classes], features)
+    forest = RandomForest()
+    forest.fit(flows, flows, seed=0)
+    first, *others = [forest.predict(flows.graphs).attack_score for _ in range(6)]
+    for other in others:
+        np.testing.assert_array_equal(first, other)
