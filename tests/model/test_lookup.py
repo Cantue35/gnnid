@@ -1,4 +1,5 @@
 import numpy as np
+import pytest
 
 from gnnid.common.metrics import measure
 from gnnid.graph.split_manifest import Part
@@ -47,6 +48,11 @@ def test_the_best_column_is_chosen_on_validation() -> None:
     rule.fit(examples(flows, first), examples(flows, last), seed=0)
     assert rule.column == 3
     assert rule.predict(examples(flows, last).graphs).classes.tolist() == ["benign", "dos"] * 4
+
+
+def test_a_column_cannot_be_chosen_without_attacks_in_validation() -> None:
+    with pytest.raises(ValueError, match="needs attacks and benign flows"):
+        BestColumn().fit(TRAINING, examples([("a", "b", "benign")] * 2), seed=0)
 
 
 def attack_ranking(rule: Detector, *, outside_attacker: bool) -> float:
