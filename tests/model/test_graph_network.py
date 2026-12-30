@@ -1,3 +1,4 @@
+from dataclasses import replace
 from functools import lru_cache
 
 import numpy as np
@@ -5,6 +6,7 @@ import polars as pl
 import torch
 
 from gnnid.common.metrics import measure
+from gnnid.common.seeds import generator
 from gnnid.graph.split_manifest import Part
 from gnnid.graph.window_graphs import WindowGraph
 from gnnid.model.detector import Examples
@@ -32,28 +34,77 @@ def test_only_messages_between_hosts_reveal_a_scan() -> None:
     assert found_scans(trained(messages=False)) < 0.1
 
 
-def test_a_host_counts_its_flows() -> None:
+def test_a_host_counts_the_flows_it_sends_and_those_it_receives() -> None:
     """Equal flows to 2 and to 20 servers have the same average, but not the same sum."""
-    few, many = (
-        examples([("client", f"server {i}", "?") for i in range(servers)]).graphs
-        for servers in (2, 20)
+    for ends in (("client", "server {}"), ("client {}", "server")):
+        few, many = (
+            examples([(ends[0].format(i), ends[1].format(i), "?") for i in range(hosts)]).graphs
+            for hosts in (2, 20)
+        )
+        scores = [trained().predict(graphs).attack_score[0] for graphs in (few, many)]
+        assert not np.isclose(*scores, rtol=0.1, atol=0)
+
+
+def test_a_flow_is_judged_by_the_other_flows_of_its_host() -> None:
+    flows = [("client", "server 1", "?"), ("client", "server 2", "?")]
+    features = np.zeros((2, 5))
+    before = trained().predict(examples(flows, features.copy()).graphs).attack_score[0]
+    features[1] = 3
+    after = trained().predict(examples(flows, features).graphs).attack_score[0]
+    assert not np.isclose(before, after, rtol=0.1, atol=0)
+
+
+def test_training_never_mixes_the_hosts_of_two_windows() -> None:
+    """Only the number of flows in the same window tells the two classes apart."""
+    quiet = examples([("client", "server", "benign")])
+    busy = examples([("client", "server", "dos")] * 5)
+    windows = [quiet, busy] * 40
+    together = Examples(
+        [window.graphs[0] for window in windows],
+        np.concatenate([window.classes for window in windows]),
     )
-    difference = trained().predict(few).attack_score[0] - trained().predict(many).attack_score[0]
-    assert abs(difference) > 0.01
+    network = GraphNetwork()
+    network.fit(together, together, seed=0)
+    assert network.predict(quiet.graphs).classes.tolist() == ["benign"]
+    assert network.predict(busy.graphs).classes.tolist() == ["dos"] * 5
 
 
-def test_the_seed_decides_every_score() -> None:
-    training = synthetic_parts()[Part.TRAINING]
-    graphs = training.graphs[:20]
-    few = Examples(graphs, training.classes[: sum(len(graph.flow_ids) for graph in graphs)])
+def test_a_flood_larger_than_those_in_training_is_still_an_attack() -> None:
+    test = synthetic_parts()[Part.TEST]
+    ends = np.cumsum([len(graph.flow_ids) for graph in test.graphs])
+    for graph, classes in zip(test.graphs, np.split(test.classes, ends[:-1]), strict=True):
+        flood = np.flatnonzero(classes == "dos")
+        if len(flood) == 0:
+            continue
+        rows = np.concatenate([np.arange(len(classes)), np.repeat(flood, 50)])
+        larger = replace(graph, edges=graph.edges[:, rows], features=graph.features[rows])
+        assert (trained().predict([larger]).classes[len(classes) :] == "dos").mean() > 0.95
+
+
+def test_the_seed_alone_decides_every_score() -> None:
+    rng = generator(0, "one large window")
+    # Above about 1,000 flows, PyTorch uses several threads.
+    flows = [
+        (f"host {source}", f"host {destination}", attack_class)
+        for source, destination, attack_class in zip(
+            rng.integers(0, 40, 3_000),
+            rng.integers(0, 40, 3_000),
+            rng.choice(["benign", "dos"], 3_000),
+            strict=True,
+        )
+    ]
+    large = examples(flows, rng.normal(size=(3_000, 5)))
     scores = []
-    for seed in (0, 0, 1):
+    for seed in (0, 0, 0, 1):
         torch.rand(1)  # other code may draw random numbers in between
+        state = torch.get_rng_state()
         network = GraphNetwork()
-        network.fit(few, few, seed=seed)
-        scores.append(network.predict(few.graphs).attack_score)
+        network.fit(large, large, seed=seed)
+        scores.append(network.predict(large.graphs).attack_score)
+        assert torch.equal(torch.get_rng_state(), state)
     np.testing.assert_array_equal(scores[0], scores[1])
-    assert (scores[0] != scores[2]).any()
+    np.testing.assert_array_equal(scores[0], scores[2])
+    assert (scores[0] != scores[3]).any()
 
 
 def test_other_names_and_numbers_for_the_hosts_change_no_score() -> None:
