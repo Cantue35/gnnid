@@ -53,8 +53,8 @@ def test_graphs_of_a_short_list_worked_out_by_hand() -> None:
     ]
     split = split_table(*[(9 if i != 1 else 8, Part.TRAINING) for i in range(5)])
     # Three flows start at the same moment. Their ids decide, not the order of the rows.
-    flows = flow_data(rows).flows.sample(fraction=1, shuffle=True, seed=3)
-    first, second = prepare(flows, split).graphs[Part.TRAINING]
+    flows = flow_data(rows).flows.reverse()
+    first, second = prepare(flows, split.reverse()).graphs[Part.TRAINING]
 
     assert (first.window, first.hosts.to_list()) == (8, [b, a])
     assert first.edges.tolist() == [[0], [1]]
