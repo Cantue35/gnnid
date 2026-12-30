@@ -3,45 +3,56 @@
 import re
 import subprocess
 import sys
+from collections.abc import Collection
 from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parent.parent
 MAX_BYTES = 1_000_000
 
 FORBIDDEN_SUFFIXES = {
-    "data": {".csv", ".feather", ".h5", ".npy", ".npz", ".parquet", ".tsv"},
-    "a packet capture": {".cap", ".pcap", ".pcapng"},
-    "a model or pickled object": {".ckpt", ".joblib", ".onnx", ".pickle", ".pkl", ".pt", ".pth"},
-    "an archive": {".7z", ".gz", ".rar", ".tar", ".tgz", ".xz", ".zip"},
-    "a document": {".doc", ".docx", ".pdf", ".ppt", ".pptx", ".xls", ".xlsx"},
-    "a notebook": {".ipynb"},
-    "a font": {".otf", ".ttf", ".woff", ".woff2"},
+    "data": ".arrow .csv .db .feather .h5 .hdf5 .jsonl .npy .npz .parquet .sqlite .tsv".split(),
+    "a packet capture": ".cap .pcap .pcapng".split(),
+    "a model or pickled object": ".ckpt .joblib .onnx .pickle .pkl .pt .pth .safetensors".split(),
+    "an archive": ".7z .bz2 .gz .rar .tar .tgz .xz .zip .zst".split(),
+    "a document": ".doc .docx .pdf .ppt .pptx .xls .xlsx".split(),
+    "a notebook": [".ipynb"],
+    "a font": ".otf .ttf .woff .woff2".split(),
+    "a key": ".key .p12 .pem".split(),
 }
 
 MARKDOWN = re.compile(r"(README|AGENTS|CLAUDE)\.md|docs/[a-z0-9-]+\.md|\.github/.+\.md")
 
-# Working papers of an agent, and copies that should be a new commit of the same file.
 WORKING_PAPER = re.compile(
-    r"(^|[-_. ])(plan|handoff|summary|notes|todo|scratch)([-_. ]|$)", re.IGNORECASE
+    r"(^|[-_. /])(plans?|handoff|summary|notes?|todo|scratch)([-_. /]|$)", re.IGNORECASE
 )
-COPY = re.compile(r"[-_. ](v\d+|final|old|new|backup|copy)$", re.IGNORECASE)
+COPY = re.compile(r"([-_. ](final|old|new|backup|copy)|\(\d+\)|\.(bak|orig))$", re.IGNORECASE)
+NUMBERED = re.compile(r"[-_. ]v\d+$", re.IGNORECASE)
 
 
-def problems(path: str, size: int) -> list[str]:
-    """Why the file must not be committed. `path` is relative to the root, with forward slashes."""
-    name = PurePosixPath(path)
+def problems(path: str, size: int, all_paths: Collection[str]) -> list[str]:
+    """Why the file must not be committed. Paths are relative to the root, with forward slashes."""
+    file = PurePosixPath(path)
+    suffix = file.suffix.lower()
     found = [
         f"{kind} never enters git"
         for kind, suffixes in FORBIDDEN_SUFFIXES.items()
-        if name.suffix.lower() in suffixes
+        if suffix in suffixes
     ]
+    if file.name.startswith(".env"):
+        found.append("settings with secrets never enter git")
     if size > MAX_BYTES:
         found.append(f"larger than {MAX_BYTES:,} bytes")
-    if name.suffix.lower() == ".md" and not MARKDOWN.fullmatch(path):
+    if suffix == ".md" and not MARKDOWN.fullmatch(path):
         found.append("Markdown belongs in docs/, an issue or the pull request")
-    if WORKING_PAPER.search(name.stem):
+    if suffix != ".py" and WORKING_PAPER.search(str(file.with_suffix(""))):
         found.append("plans, notes and summaries belong in an issue or the pull request")
-    if COPY.search(name.stem):
+    # "netflow_v9.py" is a name; "split_v2.py" next to "split.py" is a copy.
+    original = str(file.with_stem(NUMBERED.sub("", file.stem) or file.stem))
+    if (
+        COPY.search(file.stem)
+        or COPY.search(file.name)
+        or (original != path and original in all_paths)
+    ):
         found.append("change the original file instead of adding a copy; git keeps the old one")
     return found
 
@@ -54,10 +65,11 @@ def files_in_git() -> list[str]:
 
 
 def main() -> int:
+    paths = files_in_git()
     found = [
-        f"{path}: {problem}"
-        for path in files_in_git()
-        for problem in problems(path, (ROOT / path).stat().st_size)
+        f"{path!a}: {problem}"  # as ASCII, because a Windows pipe cannot carry every character
+        for path in paths
+        for problem in problems(path, (ROOT / path).stat().st_size, paths)
     ]
     print("\n".join(found) if found else "No forbidden files.")
     return 1 if found else 0
