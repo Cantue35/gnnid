@@ -4,17 +4,18 @@ import time
 from dataclasses import dataclass
 
 import polars as pl
+import torch
 
 from gnnid.acquisition.tables import FlowData
 from gnnid.common import metrics
 from gnnid.common.metrics import BENIGN, measure, measure_at, threshold_for
 from gnnid.evaluation.run_record import (
+    Code,
     Measured,
     RunRecord,
-    code_in_use,
-    hardware,
     hash_predictions,
     libraries,
+    processor,
 )
 from gnnid.graph.split import assign_parts
 from gnnid.graph.split_manifest import Part, SplitManifest
@@ -39,7 +40,7 @@ def make_task(data_name: str, data: FlowData, manifest: SplitManifest) -> Task:
     return Task(data_name, manifest, parts)
 
 
-def evaluate(task: Task, model: Detector, seed: int) -> tuple[RunRecord, pl.DataFrame]:
+def evaluate(task: Task, model: Detector, seed: int, code: Code) -> tuple[RunRecord, pl.DataFrame]:
     """The record of the run, and the prediction for every flow of the test part."""
     training, validation, test = (task.parts[part] for part in Part)
     started = time.perf_counter()
@@ -58,9 +59,11 @@ def evaluate(task: Task, model: Detector, seed: int) -> tuple[RunRecord, pl.Data
         metrics_version=metrics.VERSION,
         model=model.name,
         seed=seed,
-        code=code_in_use(),
+        code=code,
         libraries=libraries(),
+        threads=torch.get_num_threads(),
         predictions_sha256=hash_predictions(found.classes, found.attack_score),
+        threshold=threshold,
         metrics=measure(
             test.classes, found.classes, found.attack_score, set(training.classes.tolist())
         ),
@@ -68,7 +71,7 @@ def evaluate(task: Task, model: Detector, seed: int) -> tuple[RunRecord, pl.Data
         measured=Measured(
             training_seconds=trained - started,
             prediction_seconds=predicted - trained,
-            hardware=hardware(),
+            processor=processor(),
         ),
     )
     predictions = pl.DataFrame(

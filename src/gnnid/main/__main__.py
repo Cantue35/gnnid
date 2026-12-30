@@ -3,13 +3,14 @@
 import argparse
 import sys
 from collections.abc import Callable, Sequence
+from datetime import datetime
 from pathlib import Path
 
 from gnnid.acquisition.synthetic import SyntheticFlows
 from gnnid.acquisition.tables import AttackClass
 from gnnid.evaluation.evaluator import evaluate, make_task
 from gnnid.evaluation.results_table import make_table, read_runs
-from gnnid.evaluation.run_record import ROOT, is_on_main
+from gnnid.evaluation.run_record import ROOT, code_in_use, is_on_main
 from gnnid.graph.split import split_held_out, split_known_attacks
 from gnnid.model.detector import Detector
 from gnnid.model.graph_network import GraphNetwork
@@ -28,8 +29,9 @@ MODELS: Sequence[Callable[[], Detector]] = (
 
 def run(seeds: Sequence[int], folder: Path) -> None:
     """The whole path on synthetic traffic: both splits, every model, every seed."""
+    code = code_in_use()
     data = SyntheticFlows(seed=0).load()
-    folder.mkdir(parents=True, exist_ok=True)
+    folder.mkdir(parents=True)  # fails if it exists, because no run is ever overwritten (E17)
     splits = (
         split_known_attacks(data),
         split_held_out(data, test=AttackClass.RECONNAISSANCE, validation=AttackClass.DOS),
@@ -38,7 +40,7 @@ def run(seeds: Sequence[int], folder: Path) -> None:
         task = make_task("synthetic traffic, seed 0", data, manifest)
         for seed in seeds:
             for model in MODELS:
-                record, predictions = evaluate(task, model(), seed)
+                record, predictions = evaluate(task, model(), seed, code)
                 path = folder / record.file_name
                 path.write_text(
                     record.model_dump_json(indent=2) + "\n", encoding="utf-8", newline="\n"
@@ -67,7 +69,8 @@ def main() -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     for_run = commands.add_parser("run", help="train and measure all models on synthetic traffic")
     for_run.add_argument("--seeds", type=int, nargs="+", default=[0, 1, 2, 3, 4])
-    for_run.add_argument("--folder", type=Path, default=ROOT / "outputs")
+    now = datetime.now().astimezone().strftime("%Y-%m-%d-%H%M%S")
+    for_run.add_argument("--folder", type=Path, default=ROOT / "outputs" / now)
     for_table = commands.add_parser("table", help="write docs/results.md from results/")
     for_table.add_argument("--check", action="store_true", help="only compare, change nothing")
     arguments = parser.parse_args()

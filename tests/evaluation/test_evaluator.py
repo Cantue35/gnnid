@@ -7,7 +7,7 @@ from gnnid.acquisition.synthetic import SyntheticFlows
 from gnnid.acquisition.tables import AttackClass
 from gnnid.common.metrics import BENIGN, measure, measure_at, threshold_for
 from gnnid.evaluation.evaluator import evaluate, make_task
-from gnnid.evaluation.run_record import RunRecord, hash_predictions
+from gnnid.evaluation.run_record import Code, RunRecord, hash_predictions
 from gnnid.graph.split import split_held_out
 from gnnid.graph.split_manifest import Part
 from gnnid.graph.window_graphs import WindowGraph
@@ -33,7 +33,8 @@ def test_every_number_can_be_calculated_again_from_the_predictions() -> None:
     split = split_held_out(data, AttackClass.DOS, AttackClass.RECONNAISSANCE)
     task = make_task("synthetic", data, split)
     model = Witness()
-    record, predictions = evaluate(task, model, seed=3)
+    code = Code(commit="c" * 40, has_local_changes=False)
+    record, predictions = evaluate(task, model, 3, code)
     assert model.given == (task.parts[Part.TRAINING], task.parts[Part.VALIDATION], 3)
 
     truth = predictions.join(data.labels, on="flow_id", maintain_order="left", validate="1:1")
@@ -45,6 +46,7 @@ def test_every_number_can_be_calculated_again_from_the_predictions() -> None:
 
     validation = task.parts[Part.VALIDATION]
     benign = model.predict(validation.graphs).attack_score[validation.classes == BENIGN]
-    assert record.unseen_attacks == measure_at(threshold_for(0.01, benign), classes, score)
+    assert record.threshold == threshold_for(0.01, benign)
+    assert record.unseen_attacks == measure_at(record.threshold, classes, score)
     assert (record.split_sha256, record.seed) == (split.sha256, 3)
     assert RunRecord.model_validate_json(record.model_dump_json()) == record

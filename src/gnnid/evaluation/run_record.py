@@ -31,7 +31,7 @@ class Measured(Frozen):
     prediction_seconds: (
         float  # without building the graphs, so this is not the inference time (E14)
     )
-    hardware: str
+    processor: str
 
 
 class RunRecord(Frozen):
@@ -44,7 +44,9 @@ class RunRecord(Frozen):
     seed: int
     code: Code
     libraries: dict[str, str]
+    threads: int  # a network adds up in another order with another number of threads
     predictions_sha256: str
+    threshold: float  # of the attack score, for `unseen_attacks`
     metrics: Metrics
     unseen_attacks: UnseenAttackMetrics
     measured: Measured
@@ -55,6 +57,7 @@ class RunRecord(Frozen):
 
 
 def code_in_use() -> Code:
+    """Ask before the first run. Later, the files may no longer be the ones that Python loaded."""
     changes = _git("status", "--porcelain")
     return Code(commit=_git("rev-parse", "HEAD"), has_local_changes=bool(changes))
 
@@ -64,12 +67,13 @@ def is_on_main(commit: str) -> bool:
     return subprocess.run(command, cwd=ROOT, capture_output=True, check=False).returncode == 0
 
 
-def hardware() -> str:
+def processor() -> str:
     return f"{platform.system()} {platform.machine()}, {os.cpu_count()} threads"
 
 
 def libraries() -> dict[str, str]:
-    return {name: version(name) for name in ("numpy", "polars", "scikit-learn", "torch")}
+    names = ("numpy", "polars", "scikit-learn", "torch", "torch-geometric")
+    return {"python": platform.python_version()} | {name: version(name) for name in names}
 
 
 def hash_predictions(classes: np.ndarray, attack_score: np.ndarray) -> str:

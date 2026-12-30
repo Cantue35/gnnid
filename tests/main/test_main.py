@@ -6,8 +6,8 @@ import polars as pl
 import pytest
 
 from gnnid.evaluation.run_record import ROOT, RunRecord
-from gnnid.main.__main__ import MODELS, table
-from tests.evaluation.test_results_table import run
+from gnnid.main.__main__ import MODELS, run, table
+from tests.evaluation.test_results_table import runs
 
 
 @pytest.mark.tc("TC-14")
@@ -31,15 +31,21 @@ def test_the_page_has_to_match_the_stored_runs(tmp_path: Path) -> None:
     page = tmp_path / "results.md"
     command = ["git", "rev-parse", "origin/main"]
     commit = subprocess.run(command, cwd=ROOT, capture_output=True, encoding="utf-8", check=True)
-    code = {"commit": commit.stdout.strip(), "has_local_changes": False}
-    path = tmp_path / "run.json"
-    path.write_text(run("forest", 0, 1, code=code).model_dump_json(), encoding="utf-8")
 
+    def store(commit: str) -> None:
+        for one in runs(code={"commit": commit, "has_local_changes": False}):
+            (tmp_path / one.file_name).write_text(one.model_dump_json(), encoding="utf-8")
+
+    store(commit.stdout.strip())
     assert table(tmp_path, page, check=False) == 0
     assert table(tmp_path, page, check=True) == 0
-    page.write_text(page.read_text("utf-8").replace("0.250", "0.950"), encoding="utf-8")
+    page.write_text(page.read_text("utf-8").replace("0.833", "0.933"), encoding="utf-8")
     assert table(tmp_path, page, check=True) == 1
 
-    code["commit"] = "0" * 40
-    path.write_text(run("forest", 0, 1, code=code).model_dump_json(), encoding="utf-8")
+    store("0" * 40)
     assert table(tmp_path, page, check=False) == 1
+
+
+def test_a_run_never_overwrites_another(tmp_path: Path) -> None:
+    with pytest.raises(FileExistsError):
+        run([0], tmp_path)
