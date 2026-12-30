@@ -96,6 +96,7 @@ exhaustive = true
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."] # tests of the scripts in tools/
+markers = ["tc(id): shows a system test case from docs/requirements.md"]
 strict = true
 filterwarnings = [
   "error",
