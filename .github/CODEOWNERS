@@ -1,0 +1,8 @@
+# These files decide what counts as a correct result, or what may enter the repository. Their owner
+# reviews every change. Add a second person once the team has joined: with one owner, nobody could
+# approve that person's own changes.
+/.github/                       @Cantue35
+/AGENTS.md                      @Cantue35
+/CLAUDE.md                      @Cantue35
+/pyproject.toml                 @Cantue35
+/tools/                         @Cantue35

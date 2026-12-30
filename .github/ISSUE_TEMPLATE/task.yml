@@ -1,0 +1,29 @@
+name: Task
+description: One piece of work with one owner and one outcome
+body:
+  - type: markdown
+    attributes:
+      value: "This page is public. No dataset rows, course documents, private addresses or tokens."
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Outcome
+      description: What exists afterwards that does not exist now, and why it is needed.
+    validations:
+      required: true
+  - type: textarea
+    id: done
+    attributes:
+      label: Done when
+      description: Something a command can show, for example "uv run tools/check.py fails if ...".
+    validations:
+      required: true
+  - type: textarea
+    id: start
+    attributes:
+      label: Start here
+      description: The files to read and the example in AGENTS.md to copy.
+  - type: textarea
+    id: limits
+    attributes:
+      label: Not part of this

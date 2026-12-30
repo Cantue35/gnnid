@@ -80,6 +80,7 @@ extend-select = [
 [tool.pyrefly]
 preset = "default"
 project-includes = ["src", "tests", "tools"]
+search-path = ["src", "."]
 
 [tool.importlinter]
 root_package = "gnnid"
@@ -94,6 +95,7 @@ exhaustive = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."] # tests of the scripts in tools/
 strict = true
 filterwarnings = [
   "error",
