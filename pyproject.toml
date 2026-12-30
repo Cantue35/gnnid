@@ -97,6 +97,7 @@ exhaustive = true
 testpaths = ["tests"]
 addopts = ["--import-mode=importlib"] # two test files may have the same name
 pythonpath = ["."] # tests of the scripts in tools/
+markers = ["tc(id): shows a system test case from docs/requirements.md"]
 strict = true
 filterwarnings = [
   "error",

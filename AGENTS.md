@@ -31,6 +31,14 @@ The tests of `src/gnnid/graph/x.py` are in `tests/graph/test_x.py`.
 
 If other code differs from an example in this table, the example wins.
 
+## Read before you change
+
+| Topic | File |
+|---|---|
+| Splits, features, metrics, comparisons | `docs/evaluation-protocol.md` |
+| Requirement and test ids (UC, NFR, TC) | `docs/requirements.md` |
+| Why it is built this way | `docs/decisions.md` |
+
 ## Rules that the checks cannot show
 
 - **Test behaviour with values a person can work out by hand.** Do not test documents, wording or private
