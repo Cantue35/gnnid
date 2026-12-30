@@ -95,6 +95,7 @@ exhaustive = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+addopts = ["--import-mode=importlib"] # two test files may have the same name
 pythonpath = ["."] # tests of the scripts in tools/
 strict = true
 filterwarnings = [
