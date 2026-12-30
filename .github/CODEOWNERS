@@ -4,6 +4,7 @@
 /.github/                       @Cantue35
 /AGENTS.md                      @Cantue35
 /CLAUDE.md                      @Cantue35
-/docs/evaluation-protocol.md    @Cantue35
+/docs/evaluation-protocol.md     @Cantue35
+/src/gnnid/graph/split*.py       @Cantue35
 /pyproject.toml                 @Cantue35
 /tools/                         @Cantue35
