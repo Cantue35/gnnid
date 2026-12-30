@@ -22,7 +22,8 @@ LEARNING_RATE = 5e-3
 class GraphNetwork:
     """With `messages=False` hosts learn nothing from their flows (the ablation "without edges").
 
-    All hosts start equal. Whatever the network knows about a host, it learned from messages.
+    All hosts start equal. Whatever the network knows about a host, it learned from messages. Neither
+    version gets host statistics yet, so they are not the variants c and d of the protocol.
     """
 
     def __init__(self, *, messages: bool = True) -> None:
@@ -36,7 +37,7 @@ class GraphNetwork:
         targets = np.split(targets, ends[:-1])
         rng = generator(seed, "graph network")
         with torch.random.fork_rng(devices=[]):
-            torch.manual_seed(int(rng.integers(2**31)))
+            torch.default_generator.manual_seed(int(rng.integers(2**31)))
             self._net = _Net(len(self._classes), messages=self._messages)
         optimizer = torch.optim.Adam(self._net.parameters(), lr=LEARNING_RATE)
         for _ in range(EPOCHS):
@@ -72,8 +73,12 @@ class _Net(nn.Module):
     def forward(self, n_hosts: int, edges: torch.Tensor, flows: torch.Tensor) -> torch.Tensor:
         hosts = self._start.expand(n_hosts, -1)
         for forward, backward in zip(self._from_source, self._from_destination, strict=True):
-            hosts = (forward(hosts, edges, flows) + backward(hosts, edges.flip(0), flows)).relu()
-        return self._classify(torch.cat([hosts[edges[0]], hosts[edges[1]], flows], dim=1))
+            total = forward(hosts, edges, flows) + backward(hosts, edges.flip(0), flows)
+            # Without the logarithm, a flood larger than those in training gives absurd scores.
+            hosts = total.relu().log1p()
+        # Not hosts[edges[0]]: training would add up its gradients in a different order each time.
+        source, destination = (hosts.index_select(0, end) for end in edges)
+        return self._classify(torch.cat([source, destination, flows], dim=1))
 
 
 def _layer() -> GINEConv:
