@@ -9,7 +9,9 @@ to avoid mistakes that published work has made. Where a rule can be a check, it 
 - **Window:** a fixed length of time, 60 seconds by default, counted from 1 January 1970 UTC. A flow belongs to the
   window in which it starts. One window becomes one graph.
 - **Part:** training, validation or test.
-- **Campaign:** one attack from its first to its last flow, as the dataset names it.
+- **Campaign:** one episode of an attack, from its first to its last flow. If the attack returns after a break of 30
+  minutes or more, that is a new campaign, even if the dataset calls both the same. `docs/flow-tables.md` says how an
+  importer finds the breaks.
 - **Block:** a stretch of whole windows around one campaign, or around several that share a window. Blocks do not
   overlap and together cover the whole recording. The border between two blocks lies in the middle of the quiet
   windows between their campaigns; with an odd number, the middle window goes to the later block. Benign flows belong
@@ -28,7 +30,8 @@ flows, from later blocks, and the results must say so. In the second split the m
 because it cannot name a class it never saw.
 
 A block is cut only if each part keeps an attack after all drops, and if every campaign in its test is also in its
-training. Otherwise the whole block goes to training, and the manifest names its campaigns as not tested.
+training. Otherwise the whole block goes to training, and the manifest names its campaigns as not tested. If no block
+can be cut, there is no split.
 
 ## Rules
 
@@ -49,7 +52,7 @@ training. Otherwise the whole block goes to training, and the manifest names its
 | E13 | **Equal tuning:** the same number of trials and the same selection metric for every model |
 | E14 | **Inference time includes building the graph,** on named hardware, with warm-up and repeats. Checks never test an absolute time |
 | E15 | **Attacks unseen in training get their own split and table.** Settings are chosen on another held-out campaign than the one in the test. Reported are average precision, and the recall at a threshold set for 1 % false alarms on benign validation flows, next to the rate of false alarms that was really reached |
-| E16 | **No reported number is typed by hand.** Every run writes one file with its settings, seeds, hashes, commit, hardware, duration and metrics. Tables are generated from these files. Only runs of a commit on `main` without local changes enter a table; all others are exploratory |
+| E16 | **No reported number is typed by hand.** Every run writes one file with its settings, seeds, hashes, commit, hardware, duration and metrics. Tables are generated from these files. Only runs of a commit on `main` without local changes enter a table; all others are exploratory. Files in `results/` do not count as local changes. Runs with other libraries or another number of threads never share a table |
 | E17 | **Failed and discarded runs stay on record** |
 
 ## Variants

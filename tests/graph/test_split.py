@@ -86,15 +86,23 @@ def test_the_cuts_are_exact_for_90_flows() -> None:
 )
 def test_a_block_that_cannot_be_tested_goes_to_training(block: list[Row], why: str) -> None:
     del why
-    manifest = split_known_attacks(flow_data([*block, attack(60, "c"), attack(61, "c")]))
+    can_be_tested = [attack(minute, "c") for minute in range(60, 80)]
+    manifest = split_known_attacks(flow_data([*block, *can_be_tested]))
     assert {part for number, part, *_ in spans(manifest) if number == 0} == {TRAINING}
     assert "a" in manifest.campaigns_not_tested
+    assert "c" not in manifest.campaigns_not_tested
+
+
+def test_a_split_that_tests_no_attack_is_refused() -> None:
+    too_short = [attack(minute, "a") for minute in range(4)]
+    with pytest.raises(ValueError, match="no attack can be tested"):
+        split_known_attacks(flow_data([*too_short, flow(30)]))
 
 
 def test_a_campaign_inside_a_longer_one_does_not_end_the_block() -> None:
     rows = [attack(minute, "long") for minute in range(30)]
     rows += [attack(minute, "short", "botnet") for minute in (3, 4)]
-    rows += [attack(minute, "next", "brute_force") for minute in (20, 40)]
+    rows += [attack(minute, "next", "brute_force") for minute in (12, 40)]
     assert len({s.block for s in split_known_attacks(flow_data(rows)).segments}) == 1
 
 

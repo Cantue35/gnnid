@@ -7,7 +7,7 @@ and checked in `src/gnnid/acquisition/tables.py`.
 
 | Column | Meaning |
 |---|---|
-| `flow_id` | Name of the source file and the row number in it, such as `synthetic:42`. It is given before anything is removed, so it always leads back to the original row. The hash of the file is recorded with it |
+| `flow_id` | Name of the source file and the row number in it, such as `synthetic:42`. Folders in the name are separated by `/` on every system. It is given before anything is removed, so it always leads back to the original row. The hash of the file is recorded with it |
 | `start_us`, `end_us` | Time of the first and last packet, in microseconds since 1 January 1970 UTC |
 | `src_addr`, `src_port` | The source. A protocol without ports, such as ICMP, gets port 0 |
 | `dst_addr`, `dst_port` | The destination |
@@ -50,7 +50,13 @@ that repeats its ports can count as a few long connections.
 | `flow_id` | As above |
 | `label` | The name in the dataset, unchanged |
 | `attack_class` | One of our classes, see `docs/requirements.md` |
-| `campaign` | The attack this flow belongs to. Empty for benign flows, and only for them |
+| `campaign` | The episode of an attack this flow belongs to. Empty for benign flows, and only for them |
+
+A dataset often gives one label to an attack that stops and comes back later. **After a break, a new campaign begins.
+A break means that no flow of the attack starts for 30 minutes or more.** An importer sorts the attack flows of each
+label by `start_us`, goes through them, and begins a new campaign wherever the next flow starts 30 minutes or more
+after the one before. Each campaign gets a name of its own, such as `portscan-1` and `portscan-2`. If both had the same
+name, the split would treat everything between them, other attacks too, as part of one long attack.
 
 Labels are in their own table, so that code that builds graphs and features never receives them.
 

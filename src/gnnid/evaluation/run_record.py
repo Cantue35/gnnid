@@ -57,8 +57,11 @@ class RunRecord(Frozen):
 
 
 def code_in_use() -> Code:
-    """Ask before the first run. Later, the files may no longer be the ones that Python loaded."""
-    changes = _git("status", "--porcelain")
+    """Ask before the first run. Later, the files may no longer be the ones that Python loaded.
+
+    Stored runs in results/ are not code, so they do not count as a change.
+    """
+    changes = _git("status", "--porcelain", "--", ".", ":!results")
     return Code(commit=_git("rev-parse", "HEAD"), has_local_changes=bool(changes))
 
 

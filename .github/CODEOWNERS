@@ -5,6 +5,10 @@
 /AGENTS.md                      @Cantue35
 /CLAUDE.md                      @Cantue35
 /docs/evaluation-protocol.md     @Cantue35
+/docs/flow-tables.md            @Cantue35
+/src/gnnid/common/metrics.py     @Cantue35
+/src/gnnid/evaluation/          @Cantue35
+/src/gnnid/graph/cleaning.py     @Cantue35
 /src/gnnid/graph/split*.py       @Cantue35
 /pyproject.toml                 @Cantue35
 /tools/                         @Cantue35

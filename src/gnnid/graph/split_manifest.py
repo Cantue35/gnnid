@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, model_validator
 from gnnid.acquisition.tables import SourceFile
 
 # Raise this when the same data and settings would give another split.
-VERSION = 2
+VERSION = 3
 
 
 class Part(StrEnum):

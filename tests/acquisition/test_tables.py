@@ -102,3 +102,9 @@ def test_flow_data_checks_both_tables_and_their_ids(
 ) -> None:
     with pytest.raises(ValueError, match=message):
         FlowData(broken_flows, broken_labels, (SourceFile("small", "0" * 64, rows=2),))
+
+
+def test_a_file_name_is_the_same_on_windows_and_linux() -> None:
+    assert SourceFile("day-1/flows.csv", "0" * 64, rows=2).name == "day-1/flows.csv"
+    with pytest.raises(ValueError, match="has a backslash"):
+        SourceFile("day-1\\flows.csv", "0" * 64, rows=2)
