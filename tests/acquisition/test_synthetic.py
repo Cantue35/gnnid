@@ -5,8 +5,10 @@ import pytest
 
 from gnnid.acquisition.synthetic import (
     DUPLICATES,
+    LONG_CONNECTIONS,
     MINUTE_US,
     OUTSIDE,
+    RECORDS_PER_LONG_CONNECTION,
     SCAN_TARGETS,
     SELF_FLOWS,
     SyntheticFlows,
@@ -44,6 +46,16 @@ def test_some_flows_are_unanswered_long_or_from_a_host_to_itself(rows: pl.DataFr
     assert (benign["bwd_packets"] == 0).any()
     assert (benign["duration_us"] > MINUTE_US).any()
     assert len(benign.filter(pl.col("src_addr") == pl.col("dst_addr"))) >= SELF_FLOWS
+
+
+def test_long_connections_are_cut_into_records_that_follow_each_other(rows: pl.DataFrame) -> None:
+    records = rows.unique(subset=pl.selectors.exclude("flow_id")).sort("connection", "start_us")
+    long = records.filter(pl.len().over("connection") > 1)
+    assert long["connection"].value_counts()["count"].to_list() == (
+        [RECORDS_PER_LONG_CONNECTION] * LONG_CONNECTIONS
+    )
+    pause = pl.col("start_us") - pl.col("end_us").shift(1).over("connection")
+    assert long.select(pause.drop_nulls().unique()).to_series().to_list() == [1]
 
 
 def test_quiet_minutes_separate_the_campaigns(rows: pl.DataFrame) -> None:

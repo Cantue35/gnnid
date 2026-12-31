@@ -13,6 +13,7 @@ FLOW = {
     "dst_port": 443,
     "protocol": 6,
     "source_rule": "syn",
+    "connection": 0,
     "duration_us": 2_000,
     "fwd_packets": 3,
     "bwd_packets": 2,
@@ -58,6 +59,10 @@ def test_a_column_on_neither_list_is_rejected(column: str) -> None:
             "small:0: has no packets",
         ),
         (flows({"bwd_packets": 0}), "small:0: has bytes without packets"),
+        (
+            flows({}, {"flow_id": "small:1", "src_port": 50_001}),
+            "small:1: has other ends than its connection",
+        ),
     ],
 )
 def test_broken_flows_are_rejected_with_the_reason(broken: pl.DataFrame, message: str) -> None:

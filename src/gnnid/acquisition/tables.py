@@ -51,6 +51,7 @@ IDENTITY: Schema = {
     "dst_port": pl.UInt16,
     "protocol": pl.UInt8,
     "source_rule": pl.Enum(SourceRule),
+    "connection": pl.Int64,
 }
 
 FLOWS: Schema = {**IDENTITY, **FEATURES}
@@ -111,6 +112,10 @@ def check_flows(flows: pl.DataFrame) -> None:
         "has no packets": pl.col("fwd_packets") + pl.col("bwd_packets") == 0,
         "has bytes without packets": pl.any_horizontal(
             (pl.col(f"{way}_packets") == 0) & (pl.col(f"{way}_bytes") > 0) for way in ("fwd", "bwd")
+        ),
+        "has other ends than its connection": pl.any_horizontal(
+            pl.col(name) != pl.col(name).first().over("connection")
+            for name in ("src_addr", "dst_addr", "src_port", "dst_port", "protocol")
         ),
     }
     for mistake, found in mistakes.items():

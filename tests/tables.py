@@ -42,8 +42,11 @@ def attack(
 
 
 def flow_data(rows: Iterable[Row]) -> FlowData:
-    """The tables for these rows, with the flow ids small:0, small:1, ..."""
-    rows = [{**row, "flow_id": f"small:{i}"} for i, row in enumerate(rows)]
+    """The tables for these rows, with the flow ids small:0, small:1, ...
+
+    Every row is a connection of its own, unless it names one.
+    """
+    rows = [{"connection": i, **row, "flow_id": f"small:{i}"} for i, row in enumerate(rows)]
     return FlowData(
         flows=pl.DataFrame([{name: row[name] for name in FLOWS} for row in rows], schema=FLOWS),
         labels=pl.DataFrame([{name: row[name] for name in LABELS} for row in rows], schema=LABELS),

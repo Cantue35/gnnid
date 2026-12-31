@@ -30,19 +30,19 @@ def split_known_attacks(data: FlowData, window_seconds: int = 60) -> SplitManife
 
     A block for which that fails goes to training as a whole.
     """
-    unique = remove_exact_duplicates(data)
-    flows = _times_and_labels(unique, window_seconds)
+    flows = _times_and_labels(remove_exact_duplicates(data), window_seconds)
     blocks = find_blocks(flows)
     attack_windows = flows.drop_nulls("campaign")["window"].sort()
     cut = [_cut_in_time(number, block, attack_windows) for number, block in enumerate(blocks)]
-    placed = _place(flows, [segment for block in cut for segment in block], window_seconds)
-    testable = _testable_blocks(placed)
+    testable = _testable_blocks(
+        _place(flows, [segment for block in cut for segment in block], window_seconds)
+    )
     segments = [
         segment
         for number, block in enumerate(blocks)
         for segment in (cut[number] if number in testable else [_whole(number, block)])
     ]
-    return _manifest("known-attacks", data, unique, segments, window_seconds)
+    return _manifest("known-attacks", data, flows, segments, window_seconds)
 
 
 def split_held_out(
@@ -53,8 +53,8 @@ def split_held_out(
     A class that shares a block with a held-out class is held out with it. Otherwise the test would
     mix known and unknown attacks.
     """
-    unique = remove_exact_duplicates(data)
-    blocks = find_blocks(_times_and_labels(unique, window_seconds))
+    flows = _times_and_labels(remove_exact_duplicates(data), window_seconds)
+    blocks = find_blocks(flows)
     tested, validated = _held_out_together(blocks, test), _held_out_together(blocks, validation)
     if tested & validated:
         raise ValueError(f"{test} and {validation} cannot be separated, they share a block")
@@ -65,7 +65,7 @@ def split_held_out(
         return Part.VALIDATION if block.attack_classes & validated else Part.TRAINING
 
     segments = [_whole(number, block, part(block)) for number, block in enumerate(blocks)]
-    manifest = _manifest(f"held-out-{test}", data, unique, segments, window_seconds)
+    manifest = _manifest(f"held-out-{test}", data, flows, segments, window_seconds)
     for name, counts in manifest.kept.items():
         if not set(counts) - {AttackClass.BENIGN}:
             raise ValueError(f"no attack is left for the {name} part")
@@ -114,8 +114,11 @@ def find_blocks(flows: pl.DataFrame) -> list[Block]:
 
 def _times_and_labels(data: FlowData, window_seconds: int) -> pl.DataFrame:
     """Only the columns that decide the split, because the tables can be large."""
-    window = pl.col("start_us") // (window_seconds * 1_000_000)
-    times = data.flows.select("flow_id", "end_us", window=window)
+    times = data.flows.select(
+        "flow_id",
+        window=pl.col("start_us") // (window_seconds * 1_000_000),
+        connection_end_us=pl.col("end_us").max().over("connection"),
+    )
     return times.join(data.labels.drop("label"), on="flow_id")
 
 
@@ -185,7 +188,8 @@ def _leave_empty_windows(segments: Sequence[Segment]) -> list[Segment]:
 def _place(flows: pl.DataFrame, segments: Sequence[Segment], window_seconds: int) -> pl.DataFrame:
     """Add the block and part of every flow, and its fate: kept, or why it is dropped.
 
-    A dropped flow is listed under the part that loses it.
+    A flow counts as running for as long as its connection, so all records of a connection that are
+    kept are in one part. A dropped flow is listed under the part that loses it.
     """
     segments = _leave_empty_windows(segments)
     window_us = window_seconds * 1_000_000
@@ -199,7 +203,7 @@ def _place(flows: pl.DataFrame, segments: Sequence[Segment], window_seconds: int
     fate = (
         pl.when(pl.col("window") > pl.col("last_window"))
         .then(pl.lit(EMPTY_WINDOW))
-        .when(pl.col("end_us") >= pl.col("next_part_us"))
+        .when(pl.col("connection_end_us") >= pl.col("next_part_us"))
         .then(pl.lit(STILL_RUNNING))
         .otherwise(pl.lit(KEPT))
     )
@@ -212,9 +216,9 @@ def _place(flows: pl.DataFrame, segments: Sequence[Segment], window_seconds: int
 
 
 def _manifest(
-    name: str, data: FlowData, unique: FlowData, segments: Sequence[Segment], window_seconds: int
+    name: str, data: FlowData, flows: pl.DataFrame, segments: Sequence[Segment], window_seconds: int
 ) -> SplitManifest:
-    placed = _place(_times_and_labels(unique, window_seconds), segments, window_seconds)
+    placed = _place(flows, segments, window_seconds)
     kept = placed.filter(pl.col("fate") == KEPT)
     tested = kept.filter(pl.col("part") == Part.TEST)["campaign"]
     return SplitManifest(
@@ -226,10 +230,10 @@ def _manifest(
         kept=_count(placed, KEPT),
         dropped_in_empty_windows=_count(placed, EMPTY_WINDOW),
         dropped_still_running=_count(placed, STILL_RUNNING),
-        exact_duplicates_removed=len(data.flows) - len(unique.flows),
-        test_flows_with_near_duplicate_in_training=_near_duplicates(unique, kept),
+        exact_duplicates_removed=len(data.flows) - len(flows),
+        test_flows_with_near_duplicate_in_training=_near_duplicates(data, kept),
         campaigns_not_tested=tuple(
-            sorted(set(unique.labels["campaign"].drop_nulls()) - set(tested.drop_nulls()))
+            sorted(set(flows["campaign"].drop_nulls()) - set(tested.drop_nulls()))
         ),
         placement_sha256=_hash_placement(placed),
     )
@@ -250,11 +254,19 @@ def _count(placed: pl.DataFrame, fate: str) -> Counts:
 
 def _near_duplicates(data: FlowData, kept: pl.DataFrame) -> int:
     """How many test flows equal a training flow in everything except their times."""
-    same = [name for name in data.flows.columns if name not in ("flow_id", "start_us", "end_us")]
-    rows = data.flows.join(data.labels.select("flow_id", "label"), on="flow_id")
+    own = ("flow_id", "start_us", "end_us", "connection")
+    same = [name for name in data.flows.columns if name not in own]
+    # As in cleaning.py: only rows with an equal hash in the other part are compared in full.
+    hashes = data.flows.select("flow_id", hash=data.flows.select(same).hash_rows())
     test, training = (
-        rows.join(kept.filter(pl.col("part") == part), on="flow_id", how="semi")
+        hashes.join(kept.filter(pl.col("part") == part), on="flow_id", how="semi")
         for part in (Part.TEST, Part.TRAINING)
+    )
+    test, training = (
+        data.flows.join(some.join(others, on="hash", how="semi"), on="flow_id", how="semi").join(
+            data.labels.select("flow_id", "label"), on="flow_id"
+        )
+        for some, others in ((test, training), (training, test))
     )
     return len(test.join(training, on=[*same, "label"], how="semi"))
 
@@ -262,7 +274,9 @@ def _near_duplicates(data: FlowData, kept: pl.DataFrame) -> int:
 def _hash_placement(placed: pl.DataFrame) -> str:
     """A hash of where every flow went, dropped ones included, whatever the order of the rows."""
     digest = hashlib.sha256()
-    rows = placed.select("flow_id", "window", "block", "part", "fate").sort("flow_id")
-    for some in rows.iter_slices(1_000_000):
+    rows = placed.select("flow_id", "window", "block", "part", "fate")
+    order = rows["flow_id"].arg_sort()
+    for first in range(0, len(order), 1_000_000):
+        some = rows[order[first : first + 1_000_000]]
         digest.update(some.write_csv(include_header=False).encode("utf-8"))
     return digest.hexdigest()

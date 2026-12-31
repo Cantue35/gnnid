@@ -1,3 +1,4 @@
+from dataclasses import replace
 from itertools import pairwise
 from random import Random
 
@@ -7,6 +8,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 from pydantic import ValidationError
 
+from gnnid.acquisition.synthetic import LONG_CONNECTIONS, SyntheticFlows
 from gnnid.acquisition.tables import AttackClass, FlowData, SourceFile
 from gnnid.graph.split import assign_parts, split_held_out, split_known_attacks
 from gnnid.graph.split_manifest import Part, Segment, SplitManifest
@@ -192,6 +194,42 @@ def test_a_flow_that_runs_into_the_next_part_is_dropped_and_counted() -> None:
     assert kept & {"small:10", "small:20", "small:21", "small:22"} == {"small:20", "small:22"}
 
 
+def test_all_kept_records_of_a_connection_are_in_one_part() -> None:
+    # As above: training ends with minute 12, validation is 14 to 15, and the test begins with 17.
+    rows = [attack(minute, "a") for minute in range(20)]
+    rows += [flow(minute, connection=100) for minute in (3, 11, 18)]  # the last one is in the test
+    rows += [flow(minute, connection=101) for minute in (4, 14)]  # the last one is in validation
+    rows += [flow(minute, connection=102) for minute in (5, 12)]  # both are in training
+    rows += [flow(minute) for minute in (6, 19)]  # the same addresses, but two connections
+    data = flow_data(rows)
+    manifest = split_known_attacks(data)
+    assert spans(manifest) == [(0, TRAINING, 0, 12), (0, VALIDATION, 14, 15), (0, TEST, 17, 19)]
+    assert manifest.dropped_still_running[TRAINING] == {"benign": 3}
+    kept = (
+        assign_parts(data, manifest).filter(pl.col("flow_id").str.contains(r":2\d")).sort("flow_id")
+    )
+    assert dict(kept.select("flow_id", "part").iter_rows()) == {
+        "small:22": TEST,
+        "small:24": VALIDATION,
+        "small:25": TRAINING,
+        "small:26": TRAINING,
+        "small:27": TRAINING,
+        "small:28": TEST,
+    }
+
+
+def test_long_connections_of_the_synthetic_traffic_stay_together() -> None:
+    data = SyntheticFlows(seed=0).load()
+    alone = replace(data, flows=data.flows.with_columns(connection=pl.int_range(pl.len())))
+    in_two_parts = []
+    for numbered in (data, alone):
+        split = assign_parts(numbered, split_known_attacks(numbered))
+        parts = split.join(data.flows, on="flow_id").group_by("connection").n_unique()["part"]
+        in_two_parts.append(int((parts > 1).sum()))
+    assert in_two_parts[0] == 0
+    assert in_two_parts[1] == LONG_CONNECTIONS  # so the traffic can show this mistake
+
+
 def test_exact_duplicates_are_removed_before_every_split() -> None:
     rows = [attack(minute, "a", "dos") for minute in range(20)]
     rows += [attack(minute, "b", "brute_force") for minute in (40, 41)]
@@ -294,13 +332,17 @@ def test_no_window_is_in_two_parts_and_no_flow_reaches_the_next_part(
     # One more class at the end leaves something to train on when botnets are held out.
     rows += [attack(minute + 100 + i, "last", "brute_force") for i in range(30)]
     rows += [attack(minute + 200 + i, "scan", "reconnaissance") for i in range(30)]
-    rows += [flow(m, random.choice(seconds)) for m in range(minute + 235)]
+    rows += [
+        flow(m, random.choice(seconds), connection=random.choice([-m, -m // 9]))
+        for m in range(1, minute + 235)
+    ]
     random.shuffle(rows)
     data = flow_data(rows)
     held_out = split_held_out(data, AttackClass.RECONNAISSANCE, AttackClass.BRUTE_FORCE)
     for manifest in (split_known_attacks(data), held_out):
         split = assign_parts(data, manifest).join(data.flows, on="flow_id")
         assert split["flow_id"].is_unique().all()
+        assert (split.group_by("connection").n_unique()["part"] == 1).all()
         windows = (
             split.group_by("window")
             .agg(pl.col("part").unique(), pl.col("end_us").max())
