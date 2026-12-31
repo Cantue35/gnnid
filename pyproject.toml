@@ -63,6 +63,7 @@ extend-select = [
 
 [tool.ruff.lint.per-file-ignores]
 "tools/*" = ["T20"] # command line scripts print
+"src/gnnid/main/*" = ["T20"]
 
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
 "sklearn.model_selection.train_test_split".msg = "Splits are fixed. Read the split manifest instead."

@@ -13,7 +13,9 @@ CHECKS = {
     "lint": ["ruff", "check"],
     "types": ["pyrefly", "check"],
     "layers": ["lint-imports"],
-    "policy": ["python", "tools/policy.py"],
+    # On Windows, plain "python" would start the system's Python, which has no packages.
+    "policy": [sys.executable, "tools/policy.py"],
+    "results": [sys.executable, "-m", "gnnid.main", "table", "--check"],
     "tests": ["pytest", "-q"],
 }
 

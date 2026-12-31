@@ -1,0 +1,84 @@
+"""Trains a model on one split and measures it on the test part."""
+
+import time
+from dataclasses import dataclass
+
+import polars as pl
+import torch
+
+from gnnid.acquisition.tables import FlowData
+from gnnid.common import metrics
+from gnnid.common.metrics import BENIGN, measure, measure_at, threshold_for
+from gnnid.evaluation.run_record import (
+    Code,
+    Measured,
+    RunRecord,
+    hash_predictions,
+    libraries,
+    processor,
+)
+from gnnid.graph.split import assign_parts
+from gnnid.graph.split_manifest import Part, SplitManifest
+from gnnid.graph.window_graphs import prepare
+from gnnid.model.detector import Detector, Examples, with_classes
+
+FALSE_ALARM_RATE = 0.01  # E15
+
+
+@dataclass(frozen=True)
+class Task:
+    """A split with its graphs and true classes, ready for any model."""
+
+    data_name: str
+    manifest: SplitManifest
+    parts: dict[Part, Examples]
+
+
+def make_task(data_name: str, data: FlowData, manifest: SplitManifest) -> Task:
+    graphs = prepare(data.flows, assign_parts(data, manifest)).graphs
+    parts = {part: with_classes(graphs[part], data.labels) for part in Part}
+    return Task(data_name, manifest, parts)
+
+
+def evaluate(task: Task, model: Detector, seed: int, code: Code) -> tuple[RunRecord, pl.DataFrame]:
+    """The record of the run, and the prediction for every flow of the test part."""
+    training, validation, test = (task.parts[part] for part in Part)
+    started = time.perf_counter()
+    model.fit(training, validation, seed)
+    trained = time.perf_counter()
+    found = model.predict(test.graphs)
+    predicted = time.perf_counter()
+
+    benign_scores = model.predict(validation.graphs).attack_score[validation.classes == BENIGN]
+    threshold = threshold_for(FALSE_ALARM_RATE, benign_scores)
+    record = RunRecord(
+        data=task.data_name,
+        split=task.manifest.name,
+        split_sha256=task.manifest.sha256,
+        split_version=task.manifest.version,
+        metrics_version=metrics.VERSION,
+        model=model.name,
+        seed=seed,
+        code=code,
+        libraries=libraries(),
+        threads=torch.get_num_threads(),
+        predictions_sha256=hash_predictions(found.classes, found.attack_score),
+        threshold=threshold,
+        metrics=measure(
+            test.classes, found.classes, found.attack_score, set(training.classes.tolist())
+        ),
+        unseen_attacks=measure_at(threshold, test.classes, found.attack_score),
+        measured=Measured(
+            training_seconds=trained - started,
+            prediction_seconds=predicted - trained,
+            processor=processor(),
+        ),
+    )
+    predictions = pl.DataFrame(
+        {
+            "flow_id": pl.concat([graph.flow_ids for graph in test.graphs]),
+            "predicted": found.classes,
+            "attack_score": found.attack_score,
+        }
+    )
+    return record, predictions
