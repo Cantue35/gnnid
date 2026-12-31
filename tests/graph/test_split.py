@@ -218,6 +218,18 @@ def test_all_kept_records_of_a_connection_are_in_one_part() -> None:
     }
 
 
+def test_an_exact_duplicate_does_not_separate_a_connection() -> None:
+    # Validation begins with minute 14 and the test with 17. Flows 20 and 21 are equal, but the
+    # importer gave them different numbers. The connection goes on in the test, with the second one.
+    rows = [attack(minute, "a") for minute in range(20)]
+    rows += [flow(3, connection=999), flow(3, connection=100), flow(18, connection=100)]
+    data = flow_data(rows)
+    manifest = split_known_attacks(data)
+    assert manifest.dropped_still_running[TRAINING] == {"benign": 1}
+    kept = set(assign_parts(data, manifest)["flow_id"])
+    assert kept & {"small:20", "small:21", "small:22"} == {"small:22"}
+
+
 def test_long_connections_of_the_synthetic_traffic_stay_together() -> None:
     data = SyntheticFlows(seed=0).load()
     alone = replace(data, flows=data.flows.with_columns(connection=pl.int_range(pl.len())))
