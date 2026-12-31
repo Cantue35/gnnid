@@ -40,3 +40,23 @@ def test_a_model_learns_nothing_from_the_labels_of_the_validation_part(
     assert set(found[1].classes) <= {"benign", "dos"}
     np.testing.assert_array_equal(found[0].classes, found[1].classes)
     np.testing.assert_array_equal(found[0].attack_score, found[1].attack_score)
+
+
+@pytest.mark.parametrize(
+    "model",
+    [majority_class, address_pair, BestColumn, RandomForest, lambda: GraphNetwork(messages=False)],
+)
+def test_every_flow_counts_the_same_in_a_quiet_and_in_a_busy_window(
+    model: Callable[[], Detector],
+) -> None:
+    """All flows look alike, so the best answer is the share of attacks among them: 80 in 1,000."""
+    quiet = examples([("client", "server", "dos")])
+    busy = examples([("client", "server", "benign")] * 115)
+    windows = [quiet] * 80 + [busy] * 8
+    training = Examples(
+        [window.graphs[0] for window in windows],
+        np.concatenate([window.classes for window in windows]),
+    )
+    detector = model()
+    detector.fit(training, training, seed=0)
+    assert detector.predict(quiet.graphs).attack_score[0] == pytest.approx(0.08, abs=0.03)

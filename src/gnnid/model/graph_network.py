@@ -46,7 +46,8 @@ class GraphNetwork:
                 chosen = order[first : first + WINDOWS_PER_STEP].tolist()
                 scores = self._net(*_join([training.graphs[i] for i in chosen]))
                 target = torch.from_numpy(np.concatenate([targets[i] for i in chosen]))
-                loss = nn.functional.cross_entropy(scores, target)
+                # With the mean of the step, a flow of a busy window would count less than others.
+                loss = nn.functional.cross_entropy(scores, target, reduction="sum")
                 optimizer.zero_grad()
                 loss.backward()
                 optimizer.step()

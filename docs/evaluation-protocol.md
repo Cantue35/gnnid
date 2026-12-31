@@ -51,6 +51,7 @@ training. Otherwise the whole block goes to training, and the manifest names its
 | E15 | **Attacks unseen in training get their own split and table.** Settings are chosen on another held-out campaign than the one in the test. Reported are average precision, and the recall at a threshold set for 1 % false alarms on benign validation flows, next to the rate of false alarms that was really reached |
 | E16 | **No reported number is typed by hand.** Every run writes one file with its settings, seeds, hashes, commit, hardware, duration and metrics. Tables are generated from these files. Only runs of a commit on `main` without local changes enter a table; all others are exploratory |
 | E17 | **Failed and discarded runs stay on record** |
+| E18 | **Compared models train on the same flows with the same weights.** No model gets a selection of its own; random draws inside a model, as for each tree of a forest, are fine if every flow is equally likely. A flow counts as much in a busy window as in a quiet one, so a network that learns in steps adds up the loss of its flows instead of taking the mean of each step. If a model needs a sample or class weights, all models get the same |
 
 ## Variants
 
