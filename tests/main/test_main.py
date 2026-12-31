@@ -1,3 +1,4 @@
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -14,7 +15,11 @@ from tests.evaluation.test_results_table import runs
 def test_two_runs_with_the_same_seed_are_identical(tmp_path: Path) -> None:
     folders = [tmp_path / "first", tmp_path / "second"]
     command = [sys.executable, "-m", "gnnid.main", "run", "--seeds", "0", "--folder"]
-    processes = [subprocess.Popen([*command, str(folder)], cwd=ROOT) for folder in folders]
+    # Side by side with one thread each. With more, the two processes compete for the same cores.
+    alone = {**os.environ, "OMP_NUM_THREADS": "1"}
+    processes = [
+        subprocess.Popen([*command, str(folder)], cwd=ROOT, env=alone) for folder in folders
+    ]
     assert [process.wait() for process in processes] == [0, 0]
 
     first, second = (sorted(folder.glob("*.json")) for folder in folders)
