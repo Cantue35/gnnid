@@ -103,6 +103,7 @@ def test_later_parts_have_no_influence_on_training(data: FlowData, split: pl.Dat
             for name in ("src_addr", "dst_addr")
         ),
         end_us=pl.col("start_us") + pl.col("duration_us"),
+        connection=pl.when(training).then("connection").otherwise(-1 - pl.int_range(pl.len())),
     )
     before, after = prepare(data.flows, split), prepare(changed, split)
     assert as_bytes(before, Part.TRAINING) == as_bytes(after, Part.TRAINING)

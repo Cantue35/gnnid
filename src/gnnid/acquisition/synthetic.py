@@ -1,8 +1,9 @@
 """Small artificial traffic that exposes mistakes in the rest of the system.
 
 It has attacks of several kinds, rows out of order, exact duplicates, unanswered flows, a host that
-talks to itself, and flows that last longer than a window. The scans can only be found in the graph:
-each flow looks like normal traffic, but one host contacts many others within a minute.
+talks to itself, flows that last longer than a window, and connections of an hour that are cut into
+many records. The scans can only be found in the graph: each flow looks like normal traffic, but one
+host contacts many others within a minute.
 """
 
 import hashlib
@@ -36,6 +37,9 @@ FLOOD_PER_MINUTE = 30
 GUESSES_PER_MINUTE = 15
 DUPLICATES = 50
 SELF_FLOWS = 3
+LONG_CONNECTIONS = 5
+RECORDS_PER_LONG_CONNECTION = 30
+RECORD_MINUTES = 2
 
 
 @dataclass(frozen=True)
@@ -55,6 +59,13 @@ CAMPAIGNS = (
 )
 
 
+BENIGN_LABELS = (
+    pl.lit("Normal").alias("label"),
+    pl.lit(AttackClass.BENIGN, LABELS["attack_class"]).alias("attack_class"),
+    pl.lit(None, pl.String).alias("campaign"),
+)
+
+
 @dataclass(frozen=True)
 class SyntheticFlows:
     """Generates the traffic.
@@ -70,7 +81,11 @@ class SyntheticFlows:
     def load(self) -> FlowData:
         parts = [self._benign(), *(self._attack(campaign) for campaign in CAMPAIGNS)]
         rng = generator(self.seed, "synthetic: order and duplicates")
-        rows = pl.concat(parts)
+        short = sum(map(len, parts))
+        long = np.repeat(np.arange(LONG_CONNECTIONS), RECORDS_PER_LONG_CONNECTION)
+        rows = pl.concat([*parts, self._long_connections()]).with_columns(
+            connection=pl.Series(np.concatenate([np.arange(short), short + long]))
+        )
         rows = pl.concat([rows, rows[rng.choice(len(rows), DUPLICATES, replace=False)]])
         rows = rows[rng.permutation(len(rows))]
         digest = hashlib.sha256(rows.write_csv().encode("utf-8")).hexdigest()
@@ -87,10 +102,28 @@ class SyntheticFlows:
         src = rng.choice(CLIENTS, len(minute))
         dst = rng.choice(SERVERS, len(minute))
         dst[:SELF_FLOWS] = src[:SELF_FLOWS]
-        return _rows(rng, minute, src, dst).with_columns(
-            label=pl.lit("Normal"),
-            attack_class=pl.lit(AttackClass.BENIGN, LABELS["attack_class"]),
-            campaign=pl.lit(None, pl.String),
+        return _rows(rng, minute, src, dst).with_columns(BENIGN_LABELS)
+
+    def _long_connections(self) -> pl.DataFrame:
+        rng = generator(self.seed, "synthetic: long connections")
+        records = np.arange(RECORDS_PER_LONG_CONNECTION)
+        last_start = MINUTES - RECORDS_PER_LONG_CONNECTION * RECORD_MINUTES
+        connections = [
+            _rows(
+                rng,
+                rng.integers(last_start) + records * RECORD_MINUTES,
+                str(rng.choice(CLIENTS)),
+                str(rng.choice(SERVERS)),
+            ).with_columns(
+                pl.col("src_port", "dst_port").first(),
+                duration_us=pl.lit(RECORD_MINUTES * MINUTE_US - 1, pl.Int64),
+            )
+            for _ in range(LONG_CONNECTIONS)
+        ]
+        return pl.concat(connections).with_columns(
+            BENIGN_LABELS,
+            start_us=pl.col("start_us") // MINUTE_US * MINUTE_US,
+            end_us=pl.col("start_us") // MINUTE_US * MINUTE_US + pl.col("duration_us"),
         )
 
     def _attack(self, campaign: Campaign) -> pl.DataFrame:

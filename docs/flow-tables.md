@@ -13,6 +13,7 @@ and checked in `src/gnnid/acquisition/tables.py`.
 | `dst_addr`, `dst_port` | The destination |
 | `protocol` | IP protocol number; TCP is 6 and UDP is 17 |
 | `source_rule` | How the source was determined, see below |
+| `connection` | Number of the connection this record belongs to. Tools cut long connections into records, and all records of one connection have the same number. The number itself means nothing |
 | `duration_us` | `end_us` minus `start_us` |
 | `fwd_packets`, `fwd_bytes` | Sent by the source |
 | `bwd_packets`, `bwd_bytes` | Sent by the destination. Zero packets mean that it did not answer in this record |
@@ -32,9 +33,15 @@ backward values), and notes the rule in `source_rule`:
 | Order | Applies to | The source is | `source_rule` |
 |---|---|---|---|
 | 1 | TCP with a SYN packet | the side that sent SYN without ACK, or received SYN with ACK | `syn` |
-| 2 | TCP and UDP, if an earlier record with the same addresses and ports ended at most 2 minutes before | the source of that record | the rule of that record |
+| 2 | TCP and UDP, if an earlier record of the same protocol, with the same addresses and ports in either direction, ended at most 2 minutes before | the source of that record | the rule of that record |
 | 3 | TCP, and UDP records in which both sides sent packets, if exactly one port is below 1024 | the side with the higher port | `port` |
 | 4 | everything else | the side that sent the first packet of the record | `first_packet` |
+
+If the second line applies, the record belongs to the connection of that earlier record. Otherwise it begins a new
+connection. Rows that are equal in every column of the source belong to the same connection. If an importer gave them
+different numbers, the split makes these connections one. For TCP, equal addresses and ports alone are not enough,
+because a flood uses its ports again within minutes. UDP has no SYN that would show a new connection, so a UDP flood
+that repeats its ports can count as a few long connections.
 
 ## Labels
 
