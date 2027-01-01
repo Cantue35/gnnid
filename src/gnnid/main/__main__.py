@@ -16,12 +16,13 @@ from gnnid.evaluation.run_record import ROOT, code_in_use, is_on_main
 from gnnid.graph.split import split_held_out, split_known_attacks
 from gnnid.model.detector import Detector
 from gnnid.model.graph_network import GraphNetwork
-from gnnid.model.lookup import BestColumn, address_pair, majority_class
+from gnnid.model.lookup import BestColumn, EitherEnd, address_pair, majority_class
 from gnnid.model.random_forest import RandomForest
 
 MODELS: Sequence[Callable[[], Detector]] = (
     majority_class,
     address_pair,
+    EitherEnd,
     BestColumn,
     RandomForest,
     GraphNetwork,
