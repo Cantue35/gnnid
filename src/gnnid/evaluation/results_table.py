@@ -63,18 +63,22 @@ def make_table(runs: Iterable[RunRecord], unused: Sequence[UnusedRun] = ()) -> s
             raise ValueError(
                 f"{run.file_name} was made with local changes, so nobody can repeat it"
             )
-        key = (
-            run.data,
-            run.split,
-            run.split_sha256,
-            str(run.metrics_version),
-            run.code.commit,
-            ", ".join(f"{name} {version}" for name, version in sorted(run.libraries.items())),
-            str(run.threads),
-        )
-        tables[key].append(run)
+        tables[setting_of(run)].append(run)
     page = HEAD + ("".join(_one_table(*table) for table in sorted(tables.items())) or EMPTY)
     return page + (_list(unused) if unused else "")
+
+
+def setting_of(run: RunRecord) -> tuple[str, ...]:
+    """Everything that has to be equal before two runs may be compared."""
+    return (
+        run.data,
+        run.split,
+        run.split_sha256,
+        str(run.metrics_version),
+        run.code.commit + " with local changes" * run.code.has_local_changes,
+        ", ".join(f"{name} {version}" for name, version in sorted(run.libraries.items())),
+        str(run.threads),
+    )
 
 
 def _list(unused: Sequence[UnusedRun]) -> str:

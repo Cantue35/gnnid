@@ -37,6 +37,9 @@ then, and start again. Read the reason first: it can contain a path of your comp
 To take a stored set out of the tables, run `uv run python -m gnnid.main discard FOLDER "REASON"`. It moves the files to
 `unused`. A single file works too.
 
+To compare two models, run `uv run python -m gnnid.main compare FOLDER "MODEL" "OTHER MODEL"` on the folder in `outputs/`.
+It needs the predictions of five seeds or more.
+
 ## Licence
 
 No licence has been chosen yet, so all rights are reserved.

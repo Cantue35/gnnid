@@ -1,4 +1,4 @@
-"""uv run python -m gnnid.main import | run | discard | table"""
+"""uv run python -m gnnid.main import | run | compare | discard | table"""
 
 import argparse
 import sys
@@ -12,6 +12,7 @@ from gnnid.acquisition.cic_ids2017 import CicIds2017
 from gnnid.acquisition.flow_source import FlowSource
 from gnnid.acquisition.synthetic import SyntheticFlows
 from gnnid.acquisition.tables import AttackClass
+from gnnid.evaluation.comparison import compare_runs
 from gnnid.evaluation.evaluator import Task, describe, evaluate, make_task
 from gnnid.evaluation.results_table import make_table, read_runs, read_unused
 from gnnid.evaluation.run_record import (
@@ -95,6 +96,27 @@ def _run_one(task: Task, model: Detector, seed: int, code: Code, folder: Path) -
     return path
 
 
+def compare(folder: Path, first: str, second: str) -> None:
+    """The difference of two models on every split, from the files that `run` wrote to a folder."""
+    runs = read_runs(folder)
+    if missing := {first, second} - {run.model for run in runs}:
+        raise ValueError(f"no runs of {sorted(missing)}, only of {sorted({r.model for r in runs})}")
+    runs = [run for run in runs if run.model in {first, second}]
+    for data, split in sorted({(run.data, run.split) for run in runs}):
+        of_split = [run for run in runs if (run.data, run.split) == (data, split)]
+        found = compare_runs(
+            [run for run in of_split if run.model == first],
+            [run for run in of_split if run.model == second],
+            folder,
+        )
+        print(
+            f"{data}, {split}: {first} minus {second} = {found.difference:+.4f}, "
+            f"95 % interval {found.low:+.4f} to {found.high:+.4f}, "
+            f"{found.stretches_with_attacks} of {found.stretches} stretches have attacks, "
+            f"{found.verdict(first, second)}"
+        )
+
+
 def table(results: Path, page: Path, *, check: bool) -> int:
     runs = read_runs(results)
     elsewhere = [
@@ -123,6 +145,10 @@ def main() -> int:
     for_run.add_argument("--folder", type=Path, default=ROOT / "outputs" / now)
     for_table = commands.add_parser("table", help="write docs/results.md from results/")
     for_table.add_argument("--check", action="store_true", help="only compare, change nothing")
+    for_compare = commands.add_parser("compare", help="compare two models that `run` measured")
+    for_compare.add_argument("folder", type=Path, help="where `run` wrote its files")
+    for_compare.add_argument("first", help="name of a model, as in the results")
+    for_compare.add_argument("second")
     for_discard = commands.add_parser("discard", help="keep stored runs out of every table")
     for_discard.add_argument("runs", type=Path, help="a .json file, or a folder with such files")
     for_discard.add_argument("reason", help="a mistake in the code, the data or the settings")
@@ -131,6 +157,9 @@ def main() -> int:
         return table(ROOT / "results", ROOT / "docs/results.md", check=arguments.check)
     if arguments.command == "import":
         show_import(CicIds2017(arguments.folder))
+        return 0
+    if arguments.command == "compare":
+        compare(arguments.folder, arguments.first, arguments.second)
         return 0
     if arguments.command == "discard":
         discard(arguments.runs, arguments.reason)

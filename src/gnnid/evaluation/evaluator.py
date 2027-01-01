@@ -63,7 +63,11 @@ def describe(task: Task, model: Detector, seed: int, code: Code) -> Attempt:
 
 
 def evaluate(task: Task, model: Detector, seed: int, code: Code) -> tuple[RunRecord, pl.DataFrame]:
-    """The record of the run, and the prediction for every flow of the test part."""
+    """The record of the run, and the prediction for every flow of the test part.
+
+    The predictions come with everything that a metric or a comparison needs, so both can be
+    calculated again without the dataset.
+    """
     training, validation, test = (task.parts[part] for part in Part)
     started = time.perf_counter()
     model.fit(training, validation, seed)
@@ -97,6 +101,11 @@ def evaluate(task: Task, model: Detector, seed: int, code: Code) -> tuple[RunRec
     predictions = pl.DataFrame(
         {
             "flow_id": pl.concat([graph.flow_ids for graph in test.graphs]),
+            "window": np.concatenate(
+                [np.full(len(graph.flow_ids), graph.window) for graph in test.graphs]
+            ),
+            "attack_class": task.test_classes,
+            "is_scored": test.is_scored,
             "predicted": found.classes,
             "attack_score": found.attack_score,
         }

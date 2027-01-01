@@ -8,6 +8,7 @@ import polars as pl
 import pytest
 
 from gnnid.acquisition.tables import FlowData
+from gnnid.evaluation.comparison import Comparison
 from gnnid.evaluation.results_table import read_runs, read_unused
 from gnnid.evaluation.run_record import ROOT, RunRecord, UnusedRun
 from gnnid.evaluation.run_record import store as store_run
@@ -85,6 +86,40 @@ def test_the_page_has_to_match_the_stored_runs(tmp_path: Path) -> None:
 
     store("0" * 40)
     assert table(tmp_path, page, check=False) == 1
+
+
+def test_the_compare_command_shows_both_splits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr("gnnid.main.__main__.MODELS", MODELS[:3])
+    run(range(5), tmp_path / "new")
+    capsys.readouterr()
+    command = ["gnnid.main", "compare", str(tmp_path / "new"), "either end"]
+    monkeypatch.setattr("sys.argv", [*command, "majority class"])
+    assert main() == 0
+    shown = capsys.readouterr().out.splitlines()
+    assert [line.split(" = ")[0] for line in shown] == [
+        "synthetic traffic, seed 0, held-out-reconnaissance: either end minus majority class",
+        "synthetic traffic, seed 0, known-attacks: either end minus majority class",
+    ]
+
+    def found(first: list[RunRecord], second: list[RunRecord], folder: Path) -> Comparison:
+        assert {one.model for one in first} == {"either end"}
+        assert {one.model for one in second} == {"majority class"}
+        assert folder == tmp_path / "new"
+        return Comparison(
+            difference=-0.5, low=-0.75, high=-0.25, stretches=40, stretches_with_attacks=7
+        )
+
+    monkeypatch.setattr("gnnid.main.__main__.compare_runs", found)
+    assert main() == 0
+    assert capsys.readouterr().out.splitlines()[0].split(" = ")[1] == (
+        "-0.5000, 95 % interval -0.7500 to -0.2500, 7 of 40 stretches have attacks, "
+        "ahead: majority class"
+    )
+    monkeypatch.setattr("sys.argv", [*command, "a forest"])
+    with pytest.raises(ValueError, match=r"no runs of \['a forest'\]"):
+        main()
 
 
 def test_a_run_that_fails_leaves_its_reason(
