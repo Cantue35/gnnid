@@ -11,6 +11,7 @@ from gnnid.acquisition.tables import FlowData
 from gnnid.common import metrics
 from gnnid.common.metrics import BENIGN, Metric, measure, measure_at, threshold_for
 from gnnid.evaluation.run_record import (
+    Attempt,
     Code,
     Measured,
     NotScored,
@@ -47,6 +48,20 @@ def make_task(data_name: str, data: FlowData, manifest: SplitManifest) -> Task:
     return Task(data_name, manifest, parts, every_flow.classes, known)
 
 
+def describe(task: Task, model: Detector, seed: int, code: Code) -> Attempt:
+    return Attempt(
+        data=task.data_name,
+        split=task.manifest.name,
+        split_sha256=task.manifest.sha256,
+        split_version=task.manifest.version,
+        model=model.name,
+        seed=seed,
+        code=code,
+        libraries=libraries(),
+        threads=torch.get_num_threads(),
+    )
+
+
 def evaluate(task: Task, model: Detector, seed: int, code: Code) -> tuple[RunRecord, pl.DataFrame]:
     """The record of the run, and the prediction for every flow of the test part."""
     training, validation, test = (task.parts[part] for part in Part)
@@ -60,16 +75,8 @@ def evaluate(task: Task, model: Detector, seed: int, code: Code) -> tuple[RunRec
     threshold = threshold_for(FALSE_ALARM_RATE, benign_scores)
     truth, scores = test.classes[test.is_scored], found.attack_score[test.is_scored]
     record = RunRecord(
-        data=task.data_name,
-        split=task.manifest.name,
-        split_sha256=task.manifest.sha256,
-        split_version=task.manifest.version,
+        **dict(describe(task, model, seed, code)),
         metrics_version=metrics.VERSION,
-        model=model.name,
-        seed=seed,
-        code=code,
-        libraries=libraries(),
-        threads=torch.get_num_threads(),
         predictions_sha256=hash_predictions(found.classes, found.attack_score),
         threshold=threshold,
         metrics=measure(

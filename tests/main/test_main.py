@@ -1,14 +1,20 @@
 import os
 import subprocess
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 
 import polars as pl
 import pytest
 
 from gnnid.acquisition.tables import FlowData
-from gnnid.evaluation.run_record import ROOT, RunRecord
+from gnnid.evaluation.results_table import read_runs, read_unused
+from gnnid.evaluation.run_record import ROOT, RunRecord, UnusedRun
+from gnnid.evaluation.run_record import store as store_run
+from gnnid.graph.window_graphs import WindowGraph
 from gnnid.main.__main__ import MODELS, main, run, table
+from gnnid.model.detector import Predictions
+from gnnid.model.lookup import BestColumn
 from tests.evaluation.test_results_table import runs
 from tests.tables import attack, attempt, flow, flow_data
 
@@ -73,13 +79,61 @@ def test_the_page_has_to_match_the_stored_runs(tmp_path: Path) -> None:
     page.write_text(page.read_text("utf-8").replace("0.833", "0.933"), encoding="utf-8")
     assert table(tmp_path, page, check=True) == 1
 
+    store_run(UnusedRun(reason="wrong data", run=runs()[0]), tmp_path / "another set")
+    assert table(tmp_path, page, check=False) == 0
+    assert page.read_text("utf-8").endswith("commit ccccccc. wrong data\n")
+
     store("0" * 40)
     assert table(tmp_path, page, check=False) == 1
 
 
-def test_a_run_never_overwrites_another(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_run_that_fails_leaves_its_reason(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Broken(BestColumn):
+        name = "broken"
+
+        def predict(self, graphs: Sequence[WindowGraph]) -> Predictions:
+            del graphs  # the file is there meanwhile, in case the process is killed
+            assert [one.reason for one in read_unused(tmp_path)] == ["It did not finish."]
+            raise MemoryError("too large")
+
+    monkeypatch.setattr("gnnid.main.__main__.MODELS", [MODELS[0], Broken, MODELS[1]])
+    with pytest.raises(MemoryError):
+        run([3], tmp_path / "new")
+    assert [one.model for one in read_runs(tmp_path)] == ["majority class"]
+    (failed,) = read_unused(tmp_path)
+    assert failed.reason == "It failed. MemoryError: too large"
+    assert (failed.run.model, failed.run.seed) == ("broken", 3)
+    assert not isinstance(failed.run, RunRecord)
+
+
+def test_a_run_whose_predictions_cannot_be_written_is_unused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def full(table: pl.DataFrame, path: Path) -> None:
+        del table
+        raise OSError(28, "No space left", path.name)
+
+    monkeypatch.setattr("gnnid.main.__main__.MODELS", MODELS[:1])
+    monkeypatch.setattr(pl.DataFrame, "write_parquet", full)
+    with pytest.raises(OSError, match="No space left"):
+        run([0], tmp_path / "new")
+    assert read_runs(tmp_path) == []
+    (failed,) = read_unused(tmp_path)
+    assert failed.reason.endswith("No space left: 'known-attacks.majority-class.0.parquet'")
+
+
+def test_the_discard_command_moves_a_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = store_run(runs()[0], tmp_path)
+    monkeypatch.setattr("sys.argv", ["gnnid.main", "discard", str(path), "wrong data"])
+    assert main() == 0
+    assert read_runs(tmp_path) == []
+    assert [one.reason for one in read_unused(tmp_path)] == ["wrong data"]
+
+
+def test_a_run_never_overwrites_another(tmp_path: Path) -> None:
     with pytest.raises(FileExistsError):
         run([0], tmp_path)
-    monkeypatch.setattr("gnnid.main.__main__.MODELS", MODELS[:1])
-    with pytest.raises(FileExistsError):
-        run([0, 0], tmp_path / "new")
+    with pytest.raises(ValueError, match="a seed is given twice"):
+        run([0, 1, 0], tmp_path / "new")

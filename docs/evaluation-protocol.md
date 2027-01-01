@@ -123,6 +123,14 @@ which it is the source, and once over those in which it is the destination.
 - Variant f adds the same numbers over all flows of the window together. Instead of `peers` it has `sources` and
   `destinations`, the number of different hosts in each role.
 
+## Runs that are not used
+
+A run that failed, did not finish or was discarded stays on record (E17). Its file is in a folder `unused` next to the other
+runs, with the reason. It never enters a table. The results page lists it with the reason and without a score.
+
+**A run is discarded for a mistake in its code, its data or its settings, never for its result.** No table accepts a set of
+runs with a gap or with two commits. So the whole set is discarded, and all of it is run again with the same seeds.
+
 ## Changing this protocol
 
 The protocol decides what our results mean. Change it in a pull request of its own that gives the reason, and before

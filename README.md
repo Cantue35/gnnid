@@ -31,6 +31,12 @@ ignores: for each run a `.json` file with its settings and metrics, and a `.parq
 To store runs of a commit on `main`, copy their `.json` files to a new folder in `results/`. Then
 `uv run python -m gnnid.main table` makes [docs/results.md](docs/results.md) from everything in `results/`.
 
+A run that fails stops the command. It is in a folder `unused` inside, with its reason. Copy only that folder to `results/`
+then, and start again. Read the reason first: it can contain a path of your computer, and this repository is public.
+
+To take a stored set out of the tables, run `uv run python -m gnnid.main discard FOLDER "REASON"`. It moves the files to
+`unused`. A single file works too.
+
 ## Licence
 
 No licence has been chosen yet, so all rights are reserved.
