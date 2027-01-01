@@ -7,20 +7,23 @@ and checked in `src/gnnid/acquisition/tables.py`.
 
 | Column | Meaning |
 |---|---|
-| `flow_id` | Name of the source file and the row number in it, such as `synthetic:42`. Folders in the name are separated by `/` on every system. It is given before anything is removed, so it always leads back to the original row. The hash of the file is recorded with it |
-| `start_us`, `end_us` | Time of the first and last packet, in microseconds since 1 January 1970 UTC |
-| `src_addr`, `src_port` | The source. A protocol without ports, such as ICMP, gets port 0 |
+| `flow_id` | Name of the source file and the row number in it, such as `synthetic:42`. The first row after the header is number 0. If the file comes from an archive, its name is the path in the archive, and the folders are separated by `/` on every system. It is given before anything is removed, so it always leads back to the original row |
+| `start_us`, `end_us` | Time of the first and last packet, in microseconds since 1 January 1970 UTC. Milliseconds are multiplied by 1,000 and nothing is added, so a short flow can have a duration of 0 |
+| `src_addr`, `src_port` | The source. A protocol without ports, such as ICMP, gets port 0, and so does a flow whose ports the file does not give |
 | `dst_addr`, `dst_port` | The destination |
 | `protocol` | IP protocol number; TCP is 6 and UDP is 17 |
 | `source_rule` | How the source was determined, see below |
-| `connection` | Number of the connection this record belongs to. Tools cut long connections into records, and all records of one connection have the same number. The number itself means nothing |
+| `connection` | Number of the connection this record belongs to. Tools cut long connections into records, and the rules below decide which records belong together. The number itself means nothing |
 | `duration_us` | `end_us` minus `start_us` |
-| `fwd_packets`, `fwd_bytes` | Sent by the source |
+| `fwd_packets`, `fwd_bytes` | Sent by the source. Bytes are those that the file gives. Some tools count headers and others do not, so the documentation of the dataset says which |
 | `bwd_packets`, `bwd_bytes` | Sent by the destination. Zero packets mean that it did not answer in this record |
 
 The last five are the features. All other columns say which flow it is, or who sent it and when. They build windows
 and graphs, and never become inputs of a model. A new column has to be put on one of the two lists. An unknown column
-stops the import.
+in these tables stops the import. Columns of the source file that no rule needs are left out.
+
+`FlowData.files` names every file that the tables were made from, with its hash. That includes files from which only the
+labels come: with other labels it is another dataset.
 
 ## Source and destination
 
@@ -37,26 +40,48 @@ backward values), and notes the rule in `source_rule`:
 | 3 | TCP, and UDP records in which both sides sent packets, if exactly one port is below 1024 | the side with the higher port | `port` |
 | 4 | everything else | the side that sent the first packet of the record | `first_packet` |
 
+If a file only counts, for each side, the packets with SYN and those with ACK: the SYN of a side had ACK if all packets of
+that side have ACK. Otherwise it counts as a SYN without ACK. If both sides sent the same kind, the source is the side
+that sent the first packet, and `source_rule` is still `syn`.
+
 If the second line applies, the record belongs to the connection of that earlier record. Otherwise it begins a new
-connection. Rows that are equal in every column of the source belong to the same connection. If an importer gave them
-different numbers, the split makes these connections one. For TCP, equal addresses and ports alone are not enough,
-because a flood uses its ports again within minutes. UDP has no SYN that would show a new connection, so a UDP flood
-that repeats its ports can count as a few long connections.
+connection. So every record with a SYN begins one, even if the SYN only repeats an earlier one, because a flood that uses
+its ports again looks the same. To keep the rule simple, this also holds for a SYN with ACK that comes late. UDP has no SYN
+that would show a new connection, so a UDP flood that repeats its ports can count as a few long connections. Every record
+of a protocol other than TCP and UDP is a connection of its own.
+
+Exact duplicates (E3) belong to the same connection. If an importer gave them different numbers, the split makes these
+connections one.
 
 ## Labels
 
 | Column | Meaning |
 |---|---|
 | `flow_id` | As above |
-| `label` | The name in the dataset, unchanged |
+| `label` | The name in the dataset, unchanged. `no name` if the rules below find none |
 | `attack_class` | One of our classes, see `docs/requirements.md` |
 | `campaign` | The episode of an attack this flow belongs to. Empty for benign flows, and only for them |
 
 A dataset often gives one label to an attack that stops and comes back later. **After a break, a new campaign begins.
-A break means that no flow of the attack starts for 30 minutes or more.** An importer sorts the attack flows of each
+A break means that no flow with this label starts for 30 minutes or more.** An importer sorts the attack flows of each
 label by `start_us`, goes through them, and begins a new campaign wherever the next flow starts 30 minutes or more
 after the one before. Each campaign gets a name of its own, such as `portscan-1` and `portscan-2`. If both had the same
 name, the split would treat everything between them, other attacks too, as part of one long attack.
+
+**If the names are in another file than the flows,** a record gets the name of a row in that file. A row fits if it has
+the same protocol, the same addresses and ports in either direction, and was running at the same time. A gap of up to 2
+milliseconds is allowed, because two tools never agree exactly. If several rows fit, take an attack rather than a benign
+row, then the row that shares the most time with the record or, if none shares any, the nearest one. If no row fits, take
+the name of the record before it in the same connection. If there is no such record, the label is `no name`.
+
+**Which class a name gets** is written on a page of its own for each dataset, such as `docs/name-of-the-dataset.md`
+(NFR-12). It gives the reason for every name that fits two classes, or only `unknown`. Two rules hold for all datasets:
+
+- An attack that had no effect, such as `DoS Hulk - Attempted`, gets the class of the attack, because the attacker sent
+  it.
+- A flow with `no name` is `benign`, because nothing calls it an attack.
+
+For now, such flows count in every score like all others.
 
 Labels are in their own table, so that code that builds graphs and features never receives them.
 

@@ -65,7 +65,7 @@ LABELS: Schema = {
 
 @dataclass(frozen=True)
 class SourceFile:
-    """A file that flows were read from. Its name is the first half of their flow ids."""
+    """A file that flows or labels were read from. Flow ids begin with the name of their file."""
 
     name: str
     sha256: str
