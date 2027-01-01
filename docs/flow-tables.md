@@ -61,10 +61,11 @@ connections one.
 | `flow_id` | As above |
 | `label` | The name in the dataset, unchanged. `no name` if the rules below find none |
 | `attack_class` | One of our classes, see `docs/requirements.md` |
-| `campaign` | The episode of an attack this flow belongs to. Empty for benign flows, and only for them |
+| `is_scored` | Whether the flow counts in training and in the metrics, see `docs/evaluation-protocol.md` |
+| `campaign` | The episode of an attack this flow belongs to. Every scored attack flow has one, and no other flow |
 
 A dataset often gives one label to an attack that stops and comes back later. **After a break, a new campaign begins.
-A break means that no flow with this label starts for 30 minutes or more.** `name_episodes` in
+A break means that no scored flow with this label starts for 30 minutes or more.** `name_episodes` in
 `src/gnnid/acquisition/episodes.py` finds the breaks and gives each campaign a name of its own, such as `portscan-1` and
 `portscan-2`. If both had the same name, the split would treat everything between them, other attacks too, as part of one
 long attack. So `FlowData` refuses a campaign with a break.
@@ -79,10 +80,9 @@ the name of the record before it in the same connection. If there is no such rec
 (NFR-12). It gives the reason for every name that fits two classes, or only `unknown`. Two rules hold for all datasets:
 
 - An attack that had no effect, such as `DoS Hulk - Attempted`, gets the class of the attack, because the attacker sent
-  it.
-- A flow with `no name` is `benign`, because nothing calls it an attack.
-
-For now, such flows count in every score like all others.
+  it. It is not scored.
+- A flow with `no name` is `benign`, because nothing calls it an attack. It is not scored either, because nothing calls it
+  benign.
 
 Labels are in their own table, so that code that builds graphs and features never receives them.
 
