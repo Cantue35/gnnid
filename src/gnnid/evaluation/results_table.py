@@ -40,20 +40,28 @@ def read_runs(folder: Path) -> list[RunRecord]:
 
 
 def make_table(runs: Iterable[RunRecord]) -> str:
-    """One table per split and commit. Runs that differ in data or metrics never share one."""
+    """One table per split, commit and environment. Runs that differ in one of them share none."""
     tables: dict[tuple[str, ...], list[RunRecord]] = defaultdict(list)
     for run in runs:
         if run.code.has_local_changes:
             raise ValueError(
                 f"{run.file_name} was made with local changes, so nobody can repeat it"
             )
-        key = (run.data, run.split, run.split_sha256, str(run.metrics_version), run.code.commit)
+        key = (
+            run.data,
+            run.split,
+            run.split_sha256,
+            str(run.metrics_version),
+            run.code.commit,
+            ", ".join(f"{name} {version}" for name, version in sorted(run.libraries.items())),
+            str(run.threads),
+        )
         tables[key].append(run)
     return HEAD + ("".join(_one_table(*table) for table in sorted(tables.items())) or EMPTY)
 
 
 def _one_table(key: tuple[str, ...], runs: Sequence[RunRecord]) -> str:
-    data, split, split_sha256, metrics_version, commit = key
+    data, split, split_sha256, metrics_version, commit, libraries, threads = key
     columns = KNOWN_ATTACKS if split == "known-attacks" else UNSEEN_ATTACKS
     by_model: dict[str, list[RunRecord]] = defaultdict(list)
     for run in runs:
@@ -69,7 +77,8 @@ def _one_table(key: tuple[str, ...], runs: Sequence[RunRecord]) -> str:
     versions = f"Split `{split_sha256[:12]}`, metrics version {metrics_version}"
     lines = [
         f"\n## {data}, {split}\n",
-        f"{versions}, commit {commit[:7]}, seeds {', '.join(map(str, first))}.\n",
+        f"{versions}, commit {commit[:7]}, seeds {', '.join(map(str, first))}.",
+        f"Threads: {threads}. Libraries: {libraries}.\n",
         "| " + " | ".join(["Model", *columns]) + " |",
         "|---" * (len(columns) + 1) + "|",
     ]

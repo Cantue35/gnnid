@@ -28,7 +28,7 @@ class Block:
 def split_known_attacks(data: FlowData, window_seconds: int = 60) -> SplitManifest:
     """Cut every block in time, so that each attack is in training, validation and test.
 
-    A block for which that fails goes to training as a whole.
+    A block for which that fails goes to training as a whole. If none is left, there is no split.
     """
     flows = _times_and_labels(remove_exact_duplicates(data), window_seconds)
     blocks = find_blocks(flows)
@@ -37,6 +37,11 @@ def split_known_attacks(data: FlowData, window_seconds: int = 60) -> SplitManife
     testable = _testable_blocks(
         _place(flows, [segment for block in cut for segment in block], window_seconds)
     )
+    if not testable:
+        raise ValueError(
+            "no attack can be tested: each block lacks one in training, validation or test, or has "
+            "a campaign in its test that is not in its training; check the times and the campaigns"
+        )
     segments = [
         segment
         for number, block in enumerate(blocks)

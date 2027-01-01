@@ -26,6 +26,9 @@ def test_only_a_clean_commit_on_main_counts(
     assert is_on_main(on_main.commit)
     assert not is_on_main(on_branch.commit)
 
+    (tmp_path / "results").mkdir()
+    (tmp_path / "results" / "stored.json").touch()
+    assert not code_in_use().has_local_changes
     (tmp_path / "new.py").touch()
     assert code_in_use().has_local_changes
 

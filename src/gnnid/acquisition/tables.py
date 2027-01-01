@@ -65,11 +65,16 @@ LABELS: Schema = {
 
 @dataclass(frozen=True)
 class SourceFile:
-    """A file that flows were read from. Its name is the first half of their flow ids."""
+    """A file that flows or labels were read from. Flow ids begin with the name of their file."""
 
     name: str
     sha256: str
     rows: int
+
+    def __post_init__(self) -> None:
+        # The name is part of every flow id, and so of the hashes of a split.
+        if "\\" in self.name:
+            raise ValueError(f"{self.name} has a backslash, but folders are separated by / here")
 
 
 @dataclass(frozen=True)

@@ -24,7 +24,7 @@ def run(model: str, seed: int, found: int, **changes: object) -> RunRecord:
         "model": model,
         "seed": seed,
         "code": Code(commit="c" * 40, has_local_changes=False),
-        "libraries": {},
+        "libraries": {"torch": "1.0"},
         "threads": 1,
         "predictions_sha256": "",
         "threshold": 0.5,
@@ -55,6 +55,7 @@ def test_a_table_worked_out_by_hand() -> None:
     assert "| majority class | 0.833 ± 0.000 | 0.500 ± 0.000 | 0.000 ± 0.000 |" in text
     assert text.count("\n## ") == 1
     assert "commit ccccccc, seeds 0, 1, 2, 3, 4." in text
+    assert "Threads: 1. Libraries: torch 1.0." in text
 
 
 OTHER_CODE = Code(commit="d" * 40, has_local_changes=False)
@@ -62,8 +63,15 @@ OTHER_CODE = Code(commit="d" * 40, has_local_changes=False)
 
 @pytest.mark.parametrize(
     "change",
-    [{"split_sha256": "b" * 64}, {"metrics_version": 2}, {"data": "other"}, {"code": OTHER_CODE}],
-    ids=["split", "metrics", "data", "code"],
+    [
+        {"split_sha256": "b" * 64},
+        {"metrics_version": 2},
+        {"data": "other"},
+        {"code": OTHER_CODE},
+        {"libraries": {"torch": "2.0"}},
+        {"threads": 2},
+    ],
+    ids=lambda change: next(iter(change)),
 )
 def test_runs_that_cannot_be_compared_never_share_a_table(change: dict[str, Any]) -> None:
     assert make_table(runs() + runs(**change)).count("\n## ") == 2
