@@ -33,7 +33,7 @@ class SourceRule(StrEnum):
 
 Schema = Mapping[str, pl.DataType | DataTypeClass]
 
-# Columns that describe behaviour. Only these may become inputs of a model.
+# Columns that describe behaviour. Only these may become inputs of a model as they are.
 FEATURES: Schema = {
     "duration_us": pl.Int64,
     "fwd_packets": pl.Int64,

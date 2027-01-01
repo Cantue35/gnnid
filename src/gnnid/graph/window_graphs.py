@@ -7,6 +7,12 @@ import numpy as np
 import polars as pl
 
 from gnnid.acquisition.tables import FEATURES, check_flows
+from gnnid.graph.host_statistics import (
+    HOST_STATISTICS,
+    WINDOW_TOTALS,
+    host_statistics,
+    window_totals,
+)
 from gnnid.graph.scaling import Scaler
 from gnnid.graph.split_manifest import Part
 
@@ -24,6 +30,8 @@ class WindowGraph:
     flow_ids: pl.Series
     edges: np.ndarray  # one column per flow: number of the source and of the destination
     features: np.ndarray  # one row per flow
+    host_statistics: np.ndarray  # one row per host, in the order of HOST_STATISTICS, not scaled
+    window_totals: np.ndarray  # one number for each of WINDOW_TOTALS, not scaled
 
 
 @dataclass(frozen=True)
@@ -38,7 +46,7 @@ def prepare(flows: pl.DataFrame, split: pl.DataFrame) -> PreparedFlows:
     """Scale the flows and build the graphs of each part on its own."""
     check_flows(flows)  # also refuses a table with labels in it
     rows = (
-        flows.select("flow_id", "start_us", "src_addr", "dst_addr", *FEATURES)
+        flows.select("flow_id", "start_us", "src_addr", "dst_addr", "dst_port", *FEATURES)
         .join(split.select("flow_id", "window", "part"), on="flow_id", validate="1:1")
         .sort("start_us", "flow_id")
     )
@@ -66,11 +74,17 @@ def _graphs(rows: pl.DataFrame, scaler: Scaler) -> Iterator[WindowGraph]:
     )
     edges = rows.select("src", "dst").to_numpy().T
     features = scaler.transform(rows)
+    statistics = (
+        hosts.join(host_statistics(rows), on=["window", "host"], maintain_order="left")
+        .select(HOST_STATISTICS)
+        .to_numpy()
+    )
+    totals = window_totals(rows).sort("window").select(WINDOW_TOTALS).to_numpy()
     flows_per_window = rows.group_by("window", maintain_order=True).len()
     hosts_per_window = hosts.group_by("window", maintain_order=True).len()
     flow, host = 0, 0
-    for (window, n_flows), n_hosts in zip(
-        flows_per_window.iter_rows(), hosts_per_window["len"], strict=True
+    for (window, n_flows), n_hosts, of_window in zip(
+        flows_per_window.iter_rows(), hosts_per_window["len"], totals, strict=True
     ):
         yield WindowGraph(
             window=window,
@@ -78,6 +92,8 @@ def _graphs(rows: pl.DataFrame, scaler: Scaler) -> Iterator[WindowGraph]:
             flow_ids=rows["flow_id"][flow : flow + n_flows],
             edges=edges[:, flow : flow + n_flows],
             features=features[flow : flow + n_flows],
+            host_statistics=statistics[host : host + n_hosts],
+            window_totals=of_window,
         )
         flow, host = flow + n_flows, host + n_hosts
 

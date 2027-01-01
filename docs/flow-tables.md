@@ -19,8 +19,9 @@ and checked in `src/gnnid/acquisition/tables.py`.
 | `bwd_packets`, `bwd_bytes` | Sent by the destination. Zero packets mean that it did not answer in this record |
 
 The last five are the features. All other columns say which flow it is, or who sent it and when. They build windows
-and graphs, and never become inputs of a model. A new column has to be put on one of the two lists. An unknown column
-in these tables stops the import. Columns of the source file that no rule needs are left out.
+and graphs, and never become inputs of a model themselves. What a model may see of them are counts, such as the number of
+different ports of a host. `docs/evaluation-protocol.md` defines each of them. A new column has to be put on one of the two
+lists. An unknown column in these tables stops the import. Columns of the source file that no rule needs are left out.
 
 `FlowData.files` names every file that the tables were made from, with its hash. That includes files from which only the
 labels come: with other labels it is another dataset.

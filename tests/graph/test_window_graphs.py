@@ -4,6 +4,7 @@ import pytest
 
 from gnnid.acquisition.synthetic import SyntheticFlows
 from gnnid.acquisition.tables import FlowData
+from gnnid.graph.host_statistics import HOST_STATISTICS, WINDOW_TOTALS
 from gnnid.graph.split import assign_parts, split_known_attacks
 from gnnid.graph.split_manifest import Part
 from gnnid.graph.window_graphs import PreparedFlows, prepare
@@ -26,7 +27,7 @@ def split_table(*parts: tuple[int, Part]) -> pl.DataFrame:
 def as_bytes(prepared: PreparedFlows, part: Part) -> list[bytes]:
     arrays = [prepared.scaler.mean, prepared.scaler.deviation]
     for graph in prepared.graphs[part]:
-        arrays += [graph.edges, graph.features]
+        arrays += [graph.edges, graph.features, graph.host_statistics, graph.window_totals]
     return [array.tobytes() for array in arrays]
 
 
@@ -66,6 +67,11 @@ def test_graphs_of_a_short_list_worked_out_by_hand() -> None:
     # The packets out are the same in every flow, so they are 0.
     assert second.features.argmax(axis=0).tolist() == [3, 0, 2, 0, 1]
     assert (second.features[:, 1] == 0).all()
+
+    sent = second.host_statistics[:, HOST_STATISTICS.index("as_source_flows")]
+    received = second.host_statistics[:, HOST_STATISTICS.index("as_destination_flows")]
+    assert (sent.tolist(), received.tolist()) == ([3, 0, 1], [2, 2, 0])  # of c, b and a
+    assert second.window_totals[WINDOW_TOTALS.index("flows")] == 4
 
 
 def test_every_flow_keeps_its_own_features_and_hosts(data: FlowData, split: pl.DataFrame) -> None:
