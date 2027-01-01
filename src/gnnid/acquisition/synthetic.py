@@ -2,8 +2,8 @@
 
 It has attacks of several kinds, rows out of order, exact duplicates, unanswered flows, a host that
 talks to itself, flows that last longer than a window, and connections of an hour that are cut into
-many records. The scans can only be found in the graph: each flow looks like normal traffic, but one
-host contacts many others within a minute.
+many records. The scans can only be found by what a host does: each flow looks like normal traffic, but
+one host contacts many others within a minute.
 """
 
 import hashlib

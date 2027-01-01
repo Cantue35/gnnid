@@ -8,6 +8,7 @@ import polars as pl
 
 from gnnid.acquisition.synthetic import SyntheticFlows
 from gnnid.acquisition.tables import FEATURES
+from gnnid.graph.host_statistics import HOST_STATISTICS, WINDOW_TOTALS
 from gnnid.graph.split import assign_parts, split_known_attacks
 from gnnid.graph.split_manifest import Part
 from gnnid.graph.window_graphs import WindowGraph, prepare
@@ -24,6 +25,8 @@ def examples(flows: Sequence[tuple[str, str, str]], features: np.ndarray | None 
         flow_ids=pl.Series([f"small:{i}" for i in range(len(flows))]),
         edges=np.array(ends).T,
         features=np.zeros((len(flows), len(FEATURES))) if features is None else features,
+        host_statistics=np.zeros((len(hosts), len(HOST_STATISTICS))),
+        window_totals=np.zeros(len(WINDOW_TOTALS)),
     )
     return Examples([graph], np.array([attack_class for _, _, attack_class in flows]))
 

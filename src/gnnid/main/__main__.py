@@ -17,7 +17,11 @@ from gnnid.graph.split import split_held_out, split_known_attacks
 from gnnid.model.detector import Detector
 from gnnid.model.graph_network import GraphNetwork
 from gnnid.model.lookup import BestColumn, EitherEnd, address_pair, majority_class
-from gnnid.model.random_forest import RandomForest
+from gnnid.model.random_forest import (
+    RandomForest,
+    forest_with_host_statistics,
+    forest_with_window_totals,
+)
 
 MODELS: Sequence[Callable[[], Detector]] = (
     majority_class,
@@ -25,6 +29,8 @@ MODELS: Sequence[Callable[[], Detector]] = (
     EitherEnd,
     BestColumn,
     RandomForest,
+    forest_with_host_statistics,
+    forest_with_window_totals,
     GraphNetwork,
     lambda: GraphNetwork(messages=False),
 )

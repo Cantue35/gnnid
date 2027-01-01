@@ -9,7 +9,11 @@ from gnnid.common.seeds import generator
 from gnnid.model.detector import Detector, Examples
 from gnnid.model.graph_network import GraphNetwork
 from gnnid.model.lookup import BestColumn, EitherEnd, address_pair, majority_class
-from gnnid.model.random_forest import RandomForest
+from gnnid.model.random_forest import (
+    RandomForest,
+    forest_with_host_statistics,
+    forest_with_window_totals,
+)
 from tests.examples import examples
 
 
@@ -26,7 +30,17 @@ def two_kinds_of_flows(attack_class: str) -> Examples:
 
 
 @pytest.mark.parametrize(
-    "model", [majority_class, address_pair, EitherEnd, BestColumn, RandomForest, GraphNetwork]
+    "model",
+    [
+        majority_class,
+        address_pair,
+        EitherEnd,
+        BestColumn,
+        RandomForest,
+        forest_with_host_statistics,
+        forest_with_window_totals,
+        GraphNetwork,
+    ],
 )
 def test_a_model_learns_nothing_from_the_labels_of_the_validation_part(
     model: Callable[[], Detector],

@@ -124,6 +124,8 @@ def _renumbered(graph: WindowGraph) -> WindowGraph:
         flow_ids=graph.flow_ids,
         edges=last - graph.edges,
         features=graph.features,
+        host_statistics=graph.host_statistics[::-1],
+        window_totals=graph.window_totals,
     )
 
 

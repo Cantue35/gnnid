@@ -42,7 +42,7 @@ can be cut, there is no split.
 | E3 | **Exact duplicates are removed before the split.** Exact means equal in every column that the importer reads, times and label included. Rows that differ only in their times stay, because repeating is normal for an attack. The manifest counts the removed rows, and the test flows that have such a near-duplicate in training |
 | E4 | **Training never sees validation or test flows**, neither in graphs nor in host statistics, numbering of hosts or scaling. If every validation and test flow changes, all training inputs stay the same to the last byte |
 | E5 | **Labels never reach the graph builder or the features.** They live in their own table and are joined afterwards by flow id |
-| E6 | **Features come from an allow-list.** Addresses build the graph and are never values. Addresses, ports, timestamps, TTL, TCP window size, DNS id and application name are excluded. A column that is on neither list stops the import |
+| E6 | **Features come from an allow-list.** Addresses build the graph and are never values. Addresses, ports, timestamps, TTL, TCP window size, DNS id and application name are excluded. Counts of them, such as the number of different ports, are allowed where this page defines them. A column that is on neither list stops the import |
 | E7 | **Lookup rules stand beside every model:** the majority class, the address pair, either end, the TTL pair where the dataset has it, and the best single column. "Either end" gives a flow the higher attack share of its two addresses. The share of an address counts every training flow that it sent and every one that it received, because an attacker can be the receiver in the next attack. In every lookup, an address or pair that training does not have gets the share of all training flows. Without these rules, a score means little |
 | E8 | **Effects are separated by variants,** see below |
 | E9 | **Renaming all hosts consistently changes nothing** in any output |
@@ -72,11 +72,31 @@ they show.
 - **c against d** has one cause: the messages. **b against a** shows what host statistics add to the same model.
 - **c against b** decides which model to use. Its cause is mixed, because the kind of model changes too; **d against
   b** shows how much of the difference comes from that.
-- b, c and d get the same statistics, for as many steps in the graph as c passes messages.
+- b, c and d get the same statistics, for as many steps in the graph as c passes messages. The statistics below are one
+  step. A second step, the hosts around the two hosts, has to be defined here before c is compared with b.
 - In **e**, both ends of every flow get a host drawn evenly from the hosts active in the window. Randomising only one
   end leaves the statistics of the other intact. Variant b is repeated on the same random hosts.
 - **d** and **e** are trained again. Changing only the test data would measure how a model reacts to a surprise.
-- Host statistics are calculated inside one window from all its flows, because detection happens after the recording.
+
+### Statistics of a host, and totals of a window
+
+They are calculated inside one window, from all its flows that the split keeps, also the one that is being
+classified, because detection happens after the recording. Every host has these numbers twice: once over the flows in
+which it is the source, and once over those in which it is the destination.
+
+| Number | Meaning |
+|---|---|
+| `flows` | Number of flows |
+| `peers` | Number of different hosts at the other end |
+| `ports` | Number of different destination ports. The port itself is never shown |
+| `unanswered` | Share of the flows in which the destination sent no packet |
+| `mean_...` | The average of each flow feature, one number per feature, before any scaling |
+
+- If a host has no flow in a role, all its numbers in that role are 0.
+- A flow from a host to itself counts in both roles, and the host is its own peer.
+- Variant b adds the numbers of the source and those of the destination to each flow.
+- Variant f adds the same numbers over all flows of the window together. Instead of `peers` it has `sources` and
+  `destinations`, the number of different hosts in each role.
 
 ## Changing this protocol
 
