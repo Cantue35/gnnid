@@ -15,7 +15,7 @@ Both archives were made from the same recording. Unpack them into the same folde
 
 The authors of the recording ask for a citation of Sharafaldin et al., ICISSP 2018.
 
-This command reads everything, checks it and shows the flows per class and label. It stores nothing:
+This command reads everything, checks it, and shows the flows and connections per class and label. It stores nothing:
 
 ```
 uv run python -m gnnid.main import FOLDER
@@ -34,9 +34,9 @@ records. The labels of the first archive are not used, because they call many fl
 
 ## Classes
 
-The second archive has no IPv6 flows and no flows of a single packet. Such records usually get `no name` and count as
-benign, even if an attacker sent them. It also gives protocol 0 to everything except TCP, UDP and ICMP, and the importer
-takes that into account when it looks for a name.
+The second archive has no IPv6 flows and no flows of a single packet. Such records usually get `no name`. Some of them
+are probably pieces of attacks, so they are not scored. The archive also gives protocol 0 to everything except TCP, UDP
+and ICMP, and the importer takes that into account when it looks for a name.
 
 | Name in the dataset | Our class | Reason, if another class is possible |
 |---|---|---|
@@ -51,6 +51,42 @@ takes that into account when it looks for a name.
 | `Botnet` | botnet | |
 | `Heartbleed` | unknown | It reads the memory of a server. That is no flood, although it was recorded on the day of the DoS attacks |
 
-Any of these names can end in `- Attempted`: the attacker sent the flow, but it had no effect. It keeps the class of the
-attack. The authors allow this and advise to call such flows benign when in doubt, so the choice can still change. Another
-name stops the import.
+Another name stops the import.
+
+## Attacks without an effect
+
+Any of these names can end in `- Attempted`: the attacker sent the flow, but it had no effect. Such a flow keeps the class
+of the attack and is **not scored**. The authors of the names advise to call it benign when in doubt. We don't, for three
+reasons:
+
+- **As benign, it teaches the wrong thing.** The hosts of an attack send these flows. A model that learns them as benign
+  learns that the attacker is harmless.
+- **As an attack, it ties attacks together.** The attempts of the botnet go on during the port scans and the DDoS of
+  Friday afternoon. As part of the campaign, they would put all of them into one block, and none could be held out alone.
+- **Nobody knows the right answer,** so no model should win or lose by it.
+
+`docs/evaluation-protocol.md` says what happens with flows that are not scored.
+
+## How much there is of each attack
+
+Scored connections, from the command above. A connection can have many flows, and its flows are not independent.
+
+| Attack | Connections |
+|---|---|
+| `DDoS` | 95,144 |
+| `DoS Hulk` | 162,172 |
+| `DoS GoldenEye` | 7,684 |
+| `DoS Slowloris` | 4,486 |
+| `DoS Slowhttptest` | 2,214 |
+| `Portscan` | 159,094 |
+| `Infiltration - Portscan` | 65,584 |
+| `FTP-Patator` | 3,972 |
+| `SSH-Patator` | 2,961 |
+| `Botnet` | 736 |
+| `Web Attack - Brute Force` | 73 |
+| `Web Attack - XSS` | 18 |
+| `Web Attack - SQL Injection` | 13 |
+| `Infiltration` | 7 |
+| `Heartbleed` | 1 |
+
+The three web attacks together, `Infiltration` and `Heartbleed` have too few connections for a conclusion of their own.

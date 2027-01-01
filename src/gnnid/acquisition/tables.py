@@ -63,6 +63,7 @@ LABELS: Schema = {
     "flow_id": pl.String,
     "label": pl.String,
     "attack_class": pl.Enum(AttackClass),
+    "is_scored": pl.Boolean,
     "campaign": pl.String,
 }
 
@@ -149,9 +150,9 @@ def check_flows(flows: pl.DataFrame) -> None:
 def check_labels(labels: pl.DataFrame) -> None:
     """Raise ValueError unless `labels` is a valid label table."""
     _check_columns(labels, LABELS, may_be_empty=("campaign",))
-    benign = labels["attack_class"] == AttackClass.BENIGN
-    if (benign == labels["campaign"].is_not_null()).any():
-        raise ValueError("labels: every attack flow, and no benign flow, belongs to a campaign")
+    needs_campaign = labels["is_scored"] & (labels["attack_class"] != AttackClass.BENIGN)
+    if (needs_campaign != labels["campaign"].is_not_null()).any():
+        raise ValueError("labels: every scored attack flow, and no other, belongs to a campaign")
 
 
 def _check_columns(table: pl.DataFrame, schema: Schema, may_be_empty: tuple[str, ...]) -> None:

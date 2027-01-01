@@ -1,7 +1,7 @@
 """Splits flows by time. docs/evaluation-protocol.md defines window, block, part and campaign."""
 
 import hashlib
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 import polars as pl
@@ -13,7 +13,7 @@ from gnnid.graph.split_manifest import VERSION, Counts, Part, Segment, SplitMani
 # Where validation and test begin, in percent of the attack flows of a block.
 CUTS = (70, 85)
 
-KEPT, EMPTY_WINDOW, STILL_RUNNING = "kept", "empty window", "still running"
+KEPT, EMPTY_WINDOW, LEFT_OUT, STILL_RUNNING = "kept", "empty window", "left out", "still running"
 
 
 @dataclass(frozen=True)
@@ -23,6 +23,15 @@ class Block:
     first_window: int
     last_window: int
     attack_classes: frozenset[str]
+
+
+@dataclass(frozen=True)
+class _Plan:
+    """What decides where a flow goes."""
+
+    segments: Sequence[Segment]
+    held_out: Mapping[str, Part]
+    window_seconds: int
 
 
 def split_known_attacks(data: FlowData, window_seconds: int = 60) -> SplitManifest:
@@ -35,7 +44,7 @@ def split_known_attacks(data: FlowData, window_seconds: int = 60) -> SplitManife
     attack_windows = flows.drop_nulls("campaign")["window"].sort()
     cut = [_cut_in_time(number, block, attack_windows) for number, block in enumerate(blocks)]
     testable = _testable_blocks(
-        _place(flows, [segment for block in cut for segment in block], window_seconds)
+        _place(flows, _Plan([segment for block in cut for segment in block], {}, window_seconds))
     )
     if not testable:
         raise ValueError(
@@ -47,7 +56,7 @@ def split_known_attacks(data: FlowData, window_seconds: int = 60) -> SplitManife
         for number, block in enumerate(blocks)
         for segment in (cut[number] if number in testable else [_whole(number, block)])
     ]
-    return _manifest("known-attacks", data, flows, segments, window_seconds)
+    return _manifest("known-attacks", data, flows, _Plan(segments, {}, window_seconds))
 
 
 def split_held_out(
@@ -56,7 +65,8 @@ def split_held_out(
     """Give whole blocks to one part, so that the attacks in the test are new to the model.
 
     A class that shares a block with a held-out class is held out with it. Otherwise the test would
-    mix known and unknown attacks.
+    mix known and unknown attacks. Windows in which a held-out class has flows that are not scored
+    leave the other parts.
     """
     flows = _times_and_labels(remove_exact_duplicates(data), window_seconds)
     blocks = find_blocks(flows)
@@ -64,13 +74,15 @@ def split_held_out(
     if tested & validated:
         raise ValueError(f"{test} and {validation} cannot be separated, they share a block")
 
+    held_out = dict.fromkeys(tested, Part.TEST) | dict.fromkeys(validated, Part.VALIDATION)
+
     def part(block: Block) -> Part:
-        if block.attack_classes & tested:
-            return Part.TEST
-        return Part.VALIDATION if block.attack_classes & validated else Part.TRAINING
+        # All classes of a block are held out together, so any of them tells the part.
+        return held_out.get(next(iter(block.attack_classes)), Part.TRAINING)
 
     segments = [_whole(number, block, part(block)) for number, block in enumerate(blocks)]
-    manifest = _manifest(f"held-out-{test}", data, flows, segments, window_seconds)
+    plan = _Plan(segments, held_out, window_seconds)
+    manifest = _manifest(f"held-out-{test}", data, flows, plan)
     for name, counts in manifest.kept.items():
         if not set(counts) - {AttackClass.BENIGN}:
             raise ValueError(f"no attack is left for the {name} part")
@@ -80,7 +92,8 @@ def split_held_out(
 def assign_parts(data: FlowData, manifest: SplitManifest) -> pl.DataFrame:
     """The split table: `flow_id`, `window`, `block` and `part` of every flow that is kept."""
     flows = _times_and_labels(remove_exact_duplicates(data), manifest.window_seconds)
-    placed = _place(flows, manifest.segments, manifest.window_seconds)
+    plan = _Plan(manifest.segments, manifest.held_out, manifest.window_seconds)
+    placed = _place(flows, plan)
     if data.files != manifest.files or _hash_placement(placed) != manifest.placement_sha256:
         raise ValueError(f"these are not the flows that split {manifest.name!r} was made from")
     return placed.filter(pl.col("fate") == KEPT).select("flow_id", "window", "block", "part")
@@ -190,14 +203,14 @@ def _leave_empty_windows(segments: Sequence[Segment]) -> list[Segment]:
     return separated
 
 
-def _place(flows: pl.DataFrame, segments: Sequence[Segment], window_seconds: int) -> pl.DataFrame:
+def _place(flows: pl.DataFrame, plan: _Plan) -> pl.DataFrame:
     """Add the block and part of every flow, and its fate: kept, or why it is dropped.
 
     A flow counts as running for as long as its connection, so all records of a connection that are
     kept are in one part. A dropped flow is listed under the part that loses it.
     """
-    segments = _leave_empty_windows(segments)
-    window_us = window_seconds * 1_000_000
+    segments = _leave_empty_windows(plan.segments)
+    window_us = plan.window_seconds * 1_000_000
     next_part_us = [
         next((s.first_window * window_us for s in segments[i:] if s.part != segment.part), None)
         for i, segment in enumerate(segments)
@@ -205,9 +218,16 @@ def _place(flows: pl.DataFrame, segments: Sequence[Segment], window_seconds: int
     table = pl.DataFrame(
         [segment.model_dump() for segment in segments], schema_overrides={"part": pl.Enum(Part)}
     ).with_columns(next_part_us=pl.Series(next_part_us, dtype=pl.Int64))
+    part_of_class = pl.col("attack_class").replace_strict(
+        plan.held_out, default=None, return_dtype=pl.Enum(Part)
+    )
+    # The blocks put scored flows into the part of their class, so these are flows without a score.
+    is_misplaced = part_of_class != pl.col("part")
     fate = (
         pl.when(pl.col("window") > pl.col("last_window"))
         .then(pl.lit(EMPTY_WINDOW))
+        .when(is_misplaced.any().over("window"))
+        .then(pl.lit(LEFT_OUT))
         .when(pl.col("connection_end_us") >= pl.col("next_part_us"))
         .then(pl.lit(STILL_RUNNING))
         .otherwise(pl.lit(KEPT))
@@ -220,21 +240,25 @@ def _place(flows: pl.DataFrame, segments: Sequence[Segment], window_seconds: int
     )
 
 
-def _manifest(
-    name: str, data: FlowData, flows: pl.DataFrame, segments: Sequence[Segment], window_seconds: int
-) -> SplitManifest:
-    placed = _place(flows, segments, window_seconds)
-    kept = placed.filter(pl.col("fate") == KEPT)
+def _manifest(name: str, data: FlowData, flows: pl.DataFrame, plan: _Plan) -> SplitManifest:
+    placed = _place(flows, plan)
+    left_out = placed.filter(pl.col("fate") == LEFT_OUT).unique(["part", "window"])
+    scored, not_scored = placed.filter("is_scored"), placed.filter(~pl.col("is_scored"))
+    kept = scored.filter(pl.col("fate") == KEPT)
     tested = kept.filter(pl.col("part") == Part.TEST)["campaign"]
     return SplitManifest(
         name=name,
         version=VERSION,
         files=data.files,
-        window_seconds=window_seconds,
-        segments=tuple(_leave_empty_windows(segments)),
-        kept=_count(placed, KEPT),
-        dropped_in_empty_windows=_count(placed, EMPTY_WINDOW),
-        dropped_still_running=_count(placed, STILL_RUNNING),
+        window_seconds=plan.window_seconds,
+        segments=tuple(_leave_empty_windows(plan.segments)),
+        held_out=dict(sorted(plan.held_out.items())),
+        windows_left_out={part: int((left_out["part"] == part).sum()) for part in Part},
+        kept=_count(scored, KEPT),
+        kept_not_scored=_count(not_scored, KEPT),
+        dropped_in_empty_windows=_count(scored, EMPTY_WINDOW),
+        dropped_in_windows_left_out=_count(scored, LEFT_OUT),
+        dropped_still_running=_count(scored, STILL_RUNNING),
         exact_duplicates_removed=len(data.flows) - len(flows),
         test_flows_with_near_duplicate_in_training=_near_duplicates(data, kept),
         campaigns_not_tested=tuple(

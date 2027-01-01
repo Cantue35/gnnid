@@ -1,7 +1,7 @@
 """Turns stored runs into docs/results.md. Nobody types a number (E16)."""
 
 from collections import defaultdict
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
 
 import numpy as np
@@ -62,7 +62,8 @@ def make_table(runs: Iterable[RunRecord]) -> str:
 
 def _one_table(key: tuple[str, ...], runs: Sequence[RunRecord]) -> str:
     data, split, split_sha256, metrics_version, commit, libraries, threads = key
-    columns = KNOWN_ATTACKS if split == "known-attacks" else UNSEEN_ATTACKS
+    is_known = split == "known-attacks"
+    columns = KNOWN_ATTACKS if is_known else UNSEEN_ATTACKS
     by_model: dict[str, list[RunRecord]] = defaultdict(list)
     for run in runs:
         by_model[run.model].append(run)
@@ -75,20 +76,47 @@ def _one_table(key: tuple[str, ...], runs: Sequence[RunRecord]) -> str:
     if missing := LOOKUP_RULES - set(by_model):
         raise ValueError(f"{split}: the lookup rules are missing: {sorted(missing)}")
     versions = f"Split `{split_sha256[:12]}`, metrics version {metrics_version}"
+    known = runs[0].attacks_with_known_address
     lines = [
         f"\n## {data}, {split}\n",
         f"{versions}, commit {commit[:7]}, seeds {', '.join(map(str, first))}.",
-        f"Threads: {threads}. Libraries: {libraries}.\n",
+        f"Threads: {threads}. Libraries: {libraries}.",
+        f"Share of the attack flows that have a known address (E7): {_cell([known])}.\n",
+        *_rows(columns, by_model),
+    ]
+    if runs[0].not_scored:
+        flagged = {
+            f"{name}, {found.flows} flows": _flagged(name, by_class=is_known)
+            for name, found in runs[0].not_scored.items()
+        }
+        lines += ["\nFlows of the test that are not scored: the share that is called an attack.\n"]
+        lines += _rows(flagged, by_model)
+    return "\n".join(lines) + "\n"
+
+
+def _rows(columns: Mapping[str, Column], by_model: Mapping[str, Sequence[RunRecord]]) -> list[str]:
+    """A table with a row for each model."""
+    return [
         "| " + " | ".join(["Model", *columns]) + " |",
         "|---" * (len(columns) + 1) + "|",
+        *(
+            "| "
+            + " | ".join([model, *(_cell(map(column, runs)) for column in columns.values())])
+            + " |"
+            for model, runs in sorted(by_model.items())
+        ),
     ]
-    lines += [
-        "| "
-        + " | ".join([model, *(_cell(map(column, of_model)) for column in columns.values())])
-        + " |"
-        for model, of_model in sorted(by_model.items())
-    ]
-    return "\n".join(lines) + "\n"
+
+
+def _flagged(name: str, *, by_class: bool) -> Column:
+    """In the table of unseen attacks, the threshold decides what is called an attack."""
+
+    def share(run: RunRecord) -> Metric:
+        found = run.not_scored[name]
+        flagged = found.called_attack if by_class else found.above_threshold
+        return Metric(value=flagged / found.flows)
+
+    return share
 
 
 def _cell(metrics: Iterable[Metric]) -> str:

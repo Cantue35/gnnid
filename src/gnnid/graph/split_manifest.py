@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, model_validator
 from gnnid.acquisition.tables import SourceFile
 
 # Raise this when the same data and settings would give another split.
-VERSION = 3
+VERSION = 4
 
 
 class Part(StrEnum):
@@ -46,9 +46,15 @@ class SplitManifest(BaseModel):
     files: tuple[SourceFile, ...]
     window_seconds: int
     segments: tuple[Segment, ...]
-    # Flows per part and attack class.
+    # The part of each attack class that is held out. Windows in which it has flows that are not
+    # scored leave the other parts.
+    held_out: dict[str, Part]
+    windows_left_out: dict[Part, int]
+    # Flows per part and attack class. Only the second count is of flows that are not scored.
     kept: Counts
+    kept_not_scored: Counts
     dropped_in_empty_windows: Counts
+    dropped_in_windows_left_out: Counts
     dropped_still_running: Counts
     exact_duplicates_removed: int
     test_flows_with_near_duplicate_in_training: int

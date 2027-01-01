@@ -7,29 +7,35 @@ import polars as pl
 from sklearn.tree import DecisionTreeClassifier
 
 from gnnid.acquisition.tables import FEATURES
-from gnnid.common.metrics import BENIGN, measure
+from gnnid.common.metrics import BENIGN, Metric, measure
 from gnnid.graph.window_graphs import WindowGraph
-from gnnid.model.detector import Examples, Predictions, features_of, from_probabilities
+from gnnid.model.detector import (
+    NOT_SCORED,
+    Examples,
+    Predictions,
+    features_of,
+    from_probabilities,
+)
 
 
 class _Table:
-    """The most frequent class and the share of attacks among the training flows with each key.
+    """The most frequent class and the share of attacks among the scored flows with each key.
 
     A key that training does not have gets the answer for all keys together. Between equally
     frequent classes the alphabet decides.
     """
 
-    def __init__(self, keys: pl.DataFrame, classes: pl.Series) -> None:
-        rows = keys.with_columns(found=classes)
+    def __init__(self, keys: pl.DataFrame, classes: np.ndarray) -> None:
+        rows = keys.with_columns(found=pl.Series(classes)).filter(pl.col("found") != NOT_SCORED)
         answer = (
             pl.col("found").mode().min(),
             (pl.col("found") != BENIGN).mean().alias("attack_score"),
         )
-        self._table = rows.group_by(keys.columns).agg(*answer)
+        self.answers = rows.group_by(keys.columns).agg(*answer)
         self._otherwise = rows.select(*answer).row(0, named=True)
 
     def look_up(self, keys: pl.DataFrame) -> Predictions:
-        found = keys.join(self._table, on=keys.columns, how="left", maintain_order="left")
+        found = keys.join(self.answers, on=keys.columns, how="left", maintain_order="left")
         found = found.with_columns(
             pl.col(name).fill_null(value) for name, value in self._otherwise.items()
         )
@@ -45,7 +51,7 @@ class Lookup:
 
     def fit(self, training: Examples, validation: Examples, seed: int) -> None:
         del validation, seed
-        self._table = _Table(self._keys(training.graphs), pl.Series(training.classes))
+        self._table = _Table(self._keys(training.graphs), training.classes)
 
     def predict(self, graphs: Sequence[WindowGraph]) -> Predictions:
         return self._table.look_up(self._keys(graphs))
@@ -71,6 +77,26 @@ def address_pair() -> Lookup:
     return Lookup("address pair", _addresses)
 
 
+def _by_address(training: Examples) -> _Table:
+    """Every flow counts for its source and for its destination."""
+    flows = _addresses(training.graphs)
+    ends = pl.concat([flows.select(address=end) for end in flows.columns])
+    return _Table(ends, np.tile(training.classes, 2))
+
+
+def share_with_known_address(training: Examples, test: Examples) -> Metric:
+    """The share of the attack flows in the test that have an address with mostly attacks in training.
+
+    Mostly means more than half of its flows, sent or received (E7). So an attacked server counts too.
+    """
+    known = _by_address(training).answers.filter(pl.col("attack_score") > 0.5)["address"]
+    attacks = _addresses(test.graphs).filter(pl.Series(test.is_scored & (test.classes != BENIGN)))
+    if attacks.is_empty():
+        return Metric(undefined_because="there is no attack flow")
+    is_known = pl.any_horizontal(pl.all().is_in(known.implode()))
+    return Metric(value=attacks.select(is_known.mean()).item())
+
+
 class EitherEnd:
     """Looks up both addresses of a flow and believes the one with the higher share of attacks.
 
@@ -82,9 +108,7 @@ class EitherEnd:
 
     def fit(self, training: Examples, validation: Examples, seed: int) -> None:
         del validation, seed
-        flows = _addresses(training.graphs)
-        ends = pl.concat([flows.select(address=end) for end in flows.columns])
-        self._table = _Table(ends, pl.Series(np.tile(training.classes, 2)))
+        self._table = _by_address(training)
 
     def predict(self, graphs: Sequence[WindowGraph]) -> Predictions:
         flows = _addresses(graphs)
@@ -109,13 +133,17 @@ class BestColumn:
 
     def fit(self, training: Examples, validation: Examples, seed: int) -> None:
         del seed  # with a single column there is nothing to draw
-        features = features_of(training.graphs)
+        features = features_of(training.graphs)[training.is_scored]
+        classes = training.classes[training.is_scored]
+        judge = validation.is_scored
         best = -1.0
         for column in range(len(FEATURES)):
             tree = DecisionTreeClassifier(max_leaf_nodes=16, random_state=0)
-            tree.fit(features[:, [column]], training.classes)
+            tree.fit(features[:, [column]], classes)
             found = self._predict(tree, column, validation.graphs)
-            scored = measure(validation.classes, found.classes, found.attack_score, ())
+            scored = measure(
+                validation.classes[judge], found.classes[judge], found.attack_score[judge], ()
+            )
             ranking = scored.average_precision.value
             if ranking is None:
                 raise ValueError("choosing a column needs attacks and benign flows in validation")

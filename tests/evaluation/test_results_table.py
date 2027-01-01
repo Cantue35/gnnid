@@ -5,9 +5,9 @@ from typing import Any
 import numpy as np
 import pytest
 
-from gnnid.common.metrics import measure, measure_at
+from gnnid.common.metrics import Metric, measure, measure_at
 from gnnid.evaluation.results_table import LOOKUP_RULES, make_table, read_runs
-from gnnid.evaluation.run_record import Code, Measured, RunRecord
+from gnnid.evaluation.run_record import Code, Measured, NotScored, RunRecord
 
 
 def run(model: str, seed: int, found: int, **changes: object) -> RunRecord:
@@ -30,6 +30,8 @@ def run(model: str, seed: int, found: int, **changes: object) -> RunRecord:
         "threshold": 0.5,
         "metrics": measure(truth, predicted, score, {"benign"}),
         "unseen_attacks": measure_at(0.5, truth, score),
+        "not_scored": {},
+        "attacks_with_known_address": Metric(value=0.25),
         "measured": Measured(training_seconds=1, prediction_seconds=1, processor=""),
     }
     return RunRecord.model_validate(fields | changes)
@@ -56,6 +58,21 @@ def test_a_table_worked_out_by_hand() -> None:
     assert text.count("\n## ") == 1
     assert "commit ccccccc, seeds 0, 1, 2, 3, 4." in text
     assert "Threads: 1. Libraries: torch 1.0." in text
+    assert "attack flows that have a known address (E7): 0.250." in text
+
+
+@pytest.mark.parametrize(
+    ("split", "row"), [("known-attacks", "0.250 | 1.000"), ("held-out-dos", "0.750 | 0.500")]
+)
+def test_flows_that_are_not_scored_have_a_table_of_their_own(split: str, row: str) -> None:
+    found = {
+        "benign": NotScored(flows=8, called_attack=2, above_threshold=6),
+        "dos": NotScored(flows=2, called_attack=2, above_threshold=1),
+    }
+    text = make_table(runs(split=split, not_scored=found))
+    assert "| Model | benign, 8 flows | dos, 2 flows |" in text
+    assert f"| forest | {row.replace(' |', ' ± 0.000 |')} ± 0.000 |" in text
+    assert "not scored" not in make_table(runs())
 
 
 OTHER_CODE = Code(commit="d" * 40, has_local_changes=False)

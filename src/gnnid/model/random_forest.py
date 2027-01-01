@@ -31,7 +31,8 @@ class RandomForest:
             random_state=int(generator(seed, "random forest").integers(2**31)),
             n_jobs=-1,
         )
-        self._forest.fit(self._inputs(training.graphs), training.classes)
+        scored = training.is_scored
+        self._forest.fit(self._inputs(training.graphs)[scored], training.classes[scored])
         # Threads add up the trees in any order. Where equal flows have different classes, that
         # changes the last digits of a score.
         self._forest.set_params(n_jobs=1)

@@ -4,7 +4,10 @@ import polars as pl
 import pytest
 
 from gnnid.acquisition.synthetic import (
+    ATTEMPT_MINUTES,
+    ATTEMPTS_PER_MINUTE,
     DUPLICATES,
+    FLOWS_WITHOUT_NAME,
     LONG_CONNECTIONS,
     MINUTE_US,
     OUTSIDE,
@@ -15,7 +18,8 @@ from gnnid.acquisition.synthetic import (
 )
 from gnnid.acquisition.tables import FEATURES, AttackClass, FlowData
 
-ATTACK = pl.col("attack_class") != AttackClass.BENIGN
+ATTACK = pl.col("is_scored") & (pl.col("attack_class") != AttackClass.BENIGN)
+SCAN = pl.col("is_scored") & (pl.col("attack_class") == AttackClass.RECONNAISSANCE)
 MINUTE = pl.col("start_us") // MINUTE_US
 
 
@@ -58,6 +62,18 @@ def test_long_connections_are_cut_into_records_that_follow_each_other(rows: pl.D
     assert long.select(pause.drop_nulls().unique()).to_series().to_list() == [1]
 
 
+def test_scans_without_an_effect_happen_while_passwords_are_guessed(rows: pl.DataFrame) -> None:
+    flows = rows.unique(subset=pl.selectors.exclude("flow_id")).with_columns(minute=MINUTE)
+    not_scored = flows.filter(~pl.col("is_scored"))
+    assert sorted(not_scored.group_by("label", "attack_class").len().rows()) == [
+        ("no name", "benign", FLOWS_WITHOUT_NAME),
+        ("scan - Attempted", "reconnaissance", len(ATTEMPT_MINUTES) * ATTEMPTS_PER_MINUTE),
+    ]
+    attempts = not_scored.filter(pl.col("label") == "scan - Attempted")
+    meanwhile = flows.join(attempts, on="minute", how="semi")
+    assert meanwhile["campaign"].drop_nulls().unique().to_list() == ["guessing-1"]
+
+
 def test_quiet_minutes_separate_the_campaigns(rows: pl.DataFrame) -> None:
     spans = (
         rows.filter(ATTACK)
@@ -73,14 +89,14 @@ def test_quiet_minutes_separate_the_campaigns(rows: pl.DataFrame) -> None:
 def test_only_a_scanner_contacts_many_hosts_in_a_minute(rows: pl.DataFrame) -> None:
     contacted = rows.group_by("src_addr", MINUTE.alias("minute")).agg(
         hosts=pl.col("dst_addr").n_unique(),
-        scans=(pl.col("attack_class") == AttackClass.RECONNAISSANCE).any(),
+        scans=SCAN.any(),
     )
     assert contacted.filter("scans")["hosts"].min() == SCAN_TARGETS
     assert contacted.filter(~pl.col("scans")).select(pl.col("hosts").max()).item() < SCAN_TARGETS
 
 
 def test_each_flow_of_a_scan_looks_like_normal_traffic(rows: pl.DataFrame) -> None:
-    scan = rows.filter(pl.col("attack_class") == AttackClass.RECONNAISSANCE)
+    scan = rows.filter(SCAN)
     benign = rows.filter(~ATTACK)
     medians = pl.col(*FEATURES).median()
     assert scan.select(medians).row(0) == pytest.approx(benign.select(medians).row(0), rel=0.1)
@@ -104,4 +120,5 @@ def test_an_outside_attacker_gives_every_label_away() -> None:
     data = SyntheticFlows(seed=0, outside_attacker=True).load()
     rows = data.flows.join(data.labels, on="flow_id")
     assert rows.filter(ATTACK)["src_addr"].unique().to_list() == [OUTSIDE]
-    assert OUTSIDE not in rows.filter(~ATTACK)["src_addr"]
+    benign = rows.filter(pl.col("attack_class") == AttackClass.BENIGN)
+    assert OUTSIDE not in benign["src_addr"]

@@ -10,7 +10,7 @@ from gnnid.acquisition.tables import FlowData
 from gnnid.evaluation.run_record import ROOT, RunRecord
 from gnnid.main.__main__ import MODELS, main, run, table
 from tests.evaluation.test_results_table import runs
-from tests.tables import attack, flow, flow_data
+from tests.tables import attack, attempt, flow, flow_data
 
 
 @pytest.mark.tc("TC-01")
@@ -22,16 +22,18 @@ def test_an_import_shows_the_flows_of_each_class(
             assert folder == Path("a folder")
 
         def load(self) -> FlowData:
-            return flow_data([flow(0), attack(1, "a", "dos"), flow(2), attack(3, "b", "botnet")])
+            rows = [flow(0), attack(1, "a", "dos"), flow(2, connection=0), attempt(3, "botnet")]
+            return flow_data(rows)
 
     monkeypatch.setattr("gnnid.main.__main__.CicIds2017", Small)
     monkeypatch.setattr("sys.argv", ["gnnid.main", "import", "a folder"])
     assert main() == 0
-    shown = [line.split(maxsplit=2) for line in capsys.readouterr().out.splitlines()]
+    shown = [line.split(maxsplit=3) for line in capsys.readouterr().out.splitlines()]
     assert shown == [
-        ["2", "benign", "a label"],
-        ["1", "dos", "a label"],
-        ["1", "botnet", "a label"],
+        ["flows", "connections", "class", "label"],
+        ["2", "1", "benign", "a label"],
+        ["1", "1", "dos", "a label"],
+        ["1", "1", "botnet", "a label (not scored)"],
     ]
 
 

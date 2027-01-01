@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 from pydantic import BaseModel, ConfigDict
 
-from gnnid.common.metrics import Metrics, UnseenAttackMetrics
+from gnnid.common.metrics import Metric, Metrics, UnseenAttackMetrics
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -34,6 +34,14 @@ class Measured(Frozen):
     processor: str
 
 
+class NotScored(Frozen):
+    """Flows of one class in the test that are not scored. What a model calls them is no result."""
+
+    flows: int
+    called_attack: int
+    above_threshold: int
+
+
 class RunRecord(Frozen):
     data: str  # the source of the flows, with its settings
     split: str
@@ -49,6 +57,8 @@ class RunRecord(Frozen):
     threshold: float  # of the attack score, for `unseen_attacks`
     metrics: Metrics
     unseen_attacks: UnseenAttackMetrics
+    not_scored: dict[str, NotScored]
+    attacks_with_known_address: Metric  # a share of the attack flows in the test, see E7
     measured: Measured
 
     @property

@@ -2,7 +2,7 @@ import polars as pl
 import pytest
 
 from gnnid.acquisition.tables import FLOWS, LABELS, FlowData, SourceFile, check_flows, check_labels
-from tests.tables import attack, flow_data
+from tests.tables import attack, attempt, flow_data
 
 FLOW = {
     "flow_id": "small:0",
@@ -21,7 +21,13 @@ FLOW = {
     "fwd_bytes": 180,
     "bwd_bytes": 120,
 }
-LABEL = {"flow_id": "small:0", "label": "Normal", "attack_class": "benign", "campaign": None}
+LABEL = {
+    "flow_id": "small:0",
+    "label": "Normal",
+    "attack_class": "benign",
+    "is_scored": True,
+    "campaign": None,
+}
 
 
 def flows(*rows: dict[str, object]) -> pl.DataFrame:
@@ -73,10 +79,14 @@ def test_broken_flows_are_rejected_with_the_reason(broken: pl.DataFrame, message
 
 @pytest.mark.parametrize(
     "row",
-    [{"campaign": "scan-1"}, {"attack_class": "dos", "campaign": None}],
-    ids=["benign flow in a campaign", "attack without a campaign"],
+    [
+        {"campaign": "scan-1"},
+        {"attack_class": "dos", "campaign": None},
+        {"attack_class": "dos", "campaign": "dos-1", "is_scored": False},
+    ],
+    ids=["benign flow in a campaign", "attack without a campaign", "not scored, in a campaign"],
 )
-def test_attacks_and_only_attacks_belong_to_a_campaign(row: dict[str, object]) -> None:
+def test_scored_attacks_and_no_other_flows_belong_to_a_campaign(row: dict[str, object]) -> None:
     with pytest.raises(ValueError, match="belongs to a campaign"):
         check_labels(labels(row))
 
@@ -113,6 +123,6 @@ def test_a_file_name_is_the_same_on_windows_and_linux() -> None:
 
 def test_a_campaign_with_a_break_of_half_an_hour_is_rejected() -> None:
     flow_data(attack(minute, "flood-1") for minute in (58, 0, 29))
-    scan = attack(45, "scan-1")  # it does not fill the break of the flood
+    others = [attack(45, "scan-1"), attempt(45, "dos")]  # they do not fill the break of the flood
     with pytest.raises(ValueError, match=r"30 minutes or more inside \['flood-1'\]"):
-        flow_data([attack(59, "flood-1"), scan, attack(0, "flood-1"), attack(29, "flood-1")])
+        flow_data([attack(59, "flood-1"), *others, attack(0, "flood-1"), attack(29, "flood-1")])

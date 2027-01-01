@@ -53,8 +53,8 @@ name for them. They are **not scored**. `docs/flow-tables.md` says which flows t
 - A flow without a name belongs to no attack, so no window leaves because of it. The split for known attacks loses no
   window either, because there the model may see every attack.
 - This has a price: scored flows of other attacks leave with these windows. The manifest counts the windows, and the
-  scored flows in them per class. All other counts of the manifest are of scored flows too, and those that are not scored
-  have a count of their own.
+  scored flows in them per class. Its counts of kept and dropped flows are of scored flows only. `kept_not_scored` counts
+  the others that are kept.
 - The results show how many of these flows each class has in the test, and which share of them each model calls an attack.
   That is extra information and no score, because neither answer is wrong.
 
@@ -68,7 +68,7 @@ name for them. They are **not scored**. `docs/flow-tables.md` says which flows t
 | E4 | **Training never sees validation or test flows**, neither in graphs nor in host statistics, numbering of hosts or scaling. If every validation and test flow changes, all training inputs stay the same to the last byte |
 | E5 | **Labels never reach the graph builder or the features.** They live in their own table and are joined afterwards by flow id |
 | E6 | **Features come from an allow-list.** Addresses build the graph and are never values. Addresses, ports, timestamps, TTL, TCP window size, DNS id and application name are excluded. Counts of them, such as the number of different ports, are allowed where this page defines them. A column that is on neither list stops the import |
-| E7 | **Lookup rules stand beside every model:** the majority class, the address pair, either end, the TTL pair where the dataset has it, and the best single column. "Either end" gives a flow the higher attack share of its two addresses. The share of an address counts every training flow that it sent and every one that it received, because an attacker can be the receiver in the next attack. In every lookup, an address or pair that training does not have gets the share of all training flows. Without these rules, a score means little. Every run also records which share of the attack flows in the test has an address whose training flows are mostly attacks, more than half of them. It tells an attacker that training knows from a new one |
+| E7 | **Lookup rules stand beside every model:** the majority class, the address pair, either end, the TTL pair where the dataset has it, and the best single column. "Either end" gives a flow the higher attack share of its two addresses. The share of an address counts every training flow that it sent and every one that it received, because an attacker can be the receiver in the next attack. In every lookup, an address or pair that training does not have gets the share of all training flows. Without these rules, a score means little. Every run also records which share of the attack flows in the test has an address whose training flows are mostly attacks, more than half of them. It separates known from new: near 0, training had seen neither end in an attack. Near 1, it had seen the attacker, or only the attacked server |
 | E8 | **Effects are separated by variants,** see below |
 | E9 | **Renaming all hosts consistently changes nothing** in any output |
 | E10 | **Metrics,** over the scored flows: precision, recall, F1 and number of flows per class; macro-F1 over the classes with test flows, and over those that also occur in training; average precision as the area under the precision-recall curve; ROC-AUC; Matthews correlation; rate and number of false alarms; the confusion matrix. Accuracy is never the headline. A metric that is undefined is empty with a reason, never 0. Every metric can be recalculated from the stored predictions |
