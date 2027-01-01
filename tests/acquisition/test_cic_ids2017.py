@@ -74,8 +74,8 @@ def load(tmp_path: Path) -> Load:
 
 
 def test_a_record_becomes_a_flow_and_every_file_is_recorded(load: Load, tmp_path: Path) -> None:
-    data = load([record(5), record(0, **SYN)], named(0, "DDoS"))
-    first = data.flows.row(0, named=True)
+    data = load([record(5), record(0, protocol=UDP)], named(0, "DDoS"))
+    first = data.flows.sort("flow_id").row(0, named=True)
     assert first["flow_id"] == "GenIDS-CIC17/GenIDS-CIC17.csv:0"
     assert first["start_us"] == 1_499_169_600_005_000
     assert first["end_us"] == 1_499_169_601_005_000
@@ -154,10 +154,10 @@ def test_later_records_keep_the_source_and_the_number_of_their_connection(load: 
             record(5 * MINUTE, answer, **SYN),  # 2: the other side opens a new one
             record(2 * MINUTE + SECOND, answer),  # 3: exactly 2 minutes after the end of 1
             record(3 * MINUTE, answer, UDP),  # 4: another protocol
-            record(5 * MINUTE + 2 * SECOND, high),  # 5: after 2
-            record(3 * MINUTE + 2 * SECOND, high, UDP),  # 6: after 4
+            record(7 * MINUTE, high),  # 5: after 2
+            record(5 * MINUTE, high, UDP),  # 6: after 4
         ]
-    ).flows
+    ).flows.sort("flow_id")
     number = flows["connection"].to_list()
     assert number[1] == number[3]
     assert number[2] == number[5]
@@ -171,6 +171,23 @@ def test_later_records_keep_the_source_and_the_number_of_their_connection(load: 
     assert flows["fwd_packets"].to_list() == [3, 3, 3, 2, 3, 2, 2]
 
 
+def test_the_records_of_a_connection_become_one_flow(load: Load) -> None:
+    names = named(0, "DoS Slowloris - Attempted", seconds=5), named(6 * SECOND, "DoS Slowloris")
+    data = load([record(6 * SECOND, FROM_SERVER), record(0, **SYN)], *names)
+    (flow,) = data.flows.to_dicts()
+    assert (flow["flow_id"], flow["src_port"]) == ("GenIDS-CIC17/GenIDS-CIC17.csv:1", 50_000)
+    assert (flow["duration_us"], flow["fwd_packets"], flow["bwd_bytes"]) == (7_000_000, 5, 500)
+    assert data.labels.select("label", "campaign").row(0) == ("DoS Slowloris", "DoS Slowloris-1")
+
+
+def test_of_two_records_that_start_together_the_one_with_the_lower_row_number_is_first(
+    load: Load,
+) -> None:
+    rows = [record(0, **SYN), *(record(0, src2dst_bytes=300 + n) for n in range(1, 20))]
+    (flow,) = load(rows).flows.to_dicts()  # a SYN that is not the first begins another connection
+    assert (flow["flow_id"], flow["fwd_packets"]) == ("GenIDS-CIC17/GenIDS-CIC17.csv:0", 60)
+
+
 def test_every_icmp_record_is_a_connection_of_its_own(load: Load) -> None:
     ends = ("192.0.2.1", 0, "192.0.2.2", 0)
     data = load([record(0, ends, ICMP), record(2 * SECOND, ends, ICMP)])
@@ -180,28 +197,29 @@ def test_every_icmp_record_is_a_connection_of_its_own(load: Load) -> None:
 def test_a_record_has_the_name_of_the_flow_that_it_is_a_piece_of(load: Load) -> None:
     data = load(
         [
-            record(0),  # 1 ms before its flow begins, and recorded in the other direction
-            record(10 * SECOND),  # a later piece of the same flow
-            record(60 * SECOND),  # an attack comes before the benign flow that shares more time
-            record(75 * SECOND),  # of two attacks, the one that shares more time
-            record(90 * SECOND),  # ends 2 ms before its flow begins
-            record(200 * SECOND),  # ends 3 ms before the next flow
+            # With SYN, each of them begins a connection, so they are not joined.
+            record(0, **SYN),  # 1 ms before its flow begins, and recorded in the other direction
+            record(10 * SECOND, **SYN),  # a later piece of the same flow
+            record(60 * SECOND, **SYN),  # an attack comes before a benign flow with more time
+            record(75 * SECOND, **SYN),  # of two attacks, the one that shares more time
+            record(90 * SECOND, **SYN),  # ends 2 ms before its flow begins
+            record(210 * SECOND),  # the next flow of that connection, ends 3 ms before Botnet
         ],
         named(1, "BENIGN", FROM_SERVER, seconds=60.9),
         named(60.9 * SECOND, "DoS Hulk", seconds=14.5),
         named(75.5 * SECOND, "DoS GoldenEye", seconds=3),
         named(91 * SECOND + 2, "DDoS"),
-        named(201 * SECOND + 3, "Botnet"),
+        named(211 * SECOND + 3, "Botnet"),
         named(0, "Portscan", FROM_CLIENT, UDP, seconds=300),
     )
     expected = ["BENIGN", "BENIGN", "DoS Hulk", "DoS GoldenEye", "DDoS", "DDoS"]
     # The last one is a piece of no flow. It has the name of the record before it.
-    assert data.labels["label"].to_list() == expected
+    assert data.labels.sort("flow_id")["label"].to_list() == expected
 
 
 def test_a_record_without_a_flow_has_the_name_of_its_connection_or_none(load: Load) -> None:
-    records = [record(5 * SECOND), record(0), record(10 * MINUTE)]  # not in order of time
-    labels = load(records, named(0, "DoS GoldenEye")).labels
+    records = [record(120 * SECOND), record(0), record(10 * MINUTE)]  # not in order of time
+    labels = load(records, named(0, "DoS GoldenEye")).labels.sort("flow_id")
     assert labels.drop("flow_id").rows() == [
         ("DoS GoldenEye", "dos", True, "DoS GoldenEye-1"),
         ("DoS GoldenEye", "dos", True, "DoS GoldenEye-1"),

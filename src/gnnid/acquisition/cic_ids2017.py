@@ -7,6 +7,7 @@ from pathlib import Path
 import polars as pl
 
 from gnnid.acquisition.episodes import name_episodes
+from gnnid.acquisition.joining import join_records
 from gnnid.acquisition.tables import (
     FLOWS,
     LABELS,
@@ -61,7 +62,8 @@ class CicIds2017:
         records = _find_connections(self._records())
         names = self._names(records)
         rows = _find_classes(records.join(names, on="row", how="left", maintain_order="left"))
-        rows = rows.sort("row").with_columns(flow_id=pl.format("{}:{}", pl.lit(RECORDS), "row"))
+        rows = rows.with_columns(flow_id=pl.format("{}:{}", pl.lit(RECORDS), "row"))
+        rows = join_records(rows.drop("row"))
         is_attack = pl.col("attack_class") != AttackClass.BENIGN
         campaigns = name_episodes(rows.filter(is_attack & pl.col("is_scored")))
         labels = rows.select("flow_id", "label", "attack_class", "is_scored")
