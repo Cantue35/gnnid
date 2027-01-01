@@ -18,7 +18,7 @@ Training contains traffic that was recorded after some of the test flows.
 EMPTY = "\nNo run is stored yet.\n"
 
 MIN_SEEDS = 5  # E12
-LOOKUP_RULES = {"majority class", "address pair", "best single column"}  # E7
+LOOKUP_RULES = {"majority class", "address pair", "either end", "best single column"}  # E7
 
 Column = Callable[[RunRecord], Metric]
 KNOWN_ATTACKS: dict[str, Column] = {

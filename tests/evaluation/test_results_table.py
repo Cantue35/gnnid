@@ -94,14 +94,21 @@ CHANGED_CODE = Code(commit="c" * 40, has_local_changes=True)
         (runs()[1:], "same seeds"),
         (runs() + runs(), "each once"),
         (runs(found=(1, 1, 1, 1)), "needs 5"),
-        ([one for one in runs() if one.model != "address pair"], "address pair"),
         (runs(code=CHANGED_CODE), "local changes"),
     ],
-    ids=["another seed missing", "seeds twice", "too few seeds", "no rule", "local changes"],
+    ids=["another seed missing", "seeds twice", "too few seeds", "local changes"],
 )
 def test_unfair_or_unrepeatable_runs_are_refused(unfair: list[RunRecord], message: str) -> None:
     with pytest.raises(ValueError, match=message):
         make_table(unfair)
+
+
+@pytest.mark.parametrize(
+    "rule", ["majority class", "address pair", "either end", "best single column"]
+)
+def test_a_table_without_one_of_the_lookup_rules_is_refused(rule: str) -> None:
+    with pytest.raises(ValueError, match=rf"lookup rules are missing: \['{rule}'\]"):
+        make_table([one for one in runs() if one.model != rule])
 
 
 def test_runs_in_every_folder_are_read(tmp_path: Path) -> None:
