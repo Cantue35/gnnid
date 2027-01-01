@@ -203,9 +203,9 @@ def test_a_record_without_a_flow_has_the_name_of_its_connection_or_none(load: Lo
     records = [record(5 * SECOND), record(0), record(10 * MINUTE)]  # not in order of time
     labels = load(records, named(0, "DoS GoldenEye")).labels
     assert labels.drop("flow_id").rows() == [
-        ("DoS GoldenEye", "dos", "DoS GoldenEye-1"),
-        ("DoS GoldenEye", "dos", "DoS GoldenEye-1"),
-        ("no name", "benign", None),
+        ("DoS GoldenEye", "dos", True, "DoS GoldenEye-1"),
+        ("DoS GoldenEye", "dos", True, "DoS GoldenEye-1"),
+        ("no name", "benign", False, None),
     ]
 
 
@@ -254,6 +254,7 @@ def test_labels_stay_unchanged_and_are_mapped_to_our_classes(load: Load) -> None
     names = [named(ms, label) for ms, label in zip(hours, classes, strict=True)]
     labels = load([record(ms) for ms in hours], *names).labels
     assert dict(labels.select("label", "attack_class").iter_rows()) == classes
+    assert labels.filter(~pl.col("is_scored"))["label"].to_list() == ["SSH-Patator - Attempted"]
 
 
 @pytest.mark.tc("TC-02")

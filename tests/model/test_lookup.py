@@ -3,10 +3,16 @@ from collections.abc import Callable
 import numpy as np
 import pytest
 
-from gnnid.common.metrics import measure
+from gnnid.common.metrics import Metric, measure
 from gnnid.graph.split_manifest import Part
-from gnnid.model.detector import Detector
-from gnnid.model.lookup import BestColumn, EitherEnd, address_pair, majority_class
+from gnnid.model.detector import NOT_SCORED, Detector
+from gnnid.model.lookup import (
+    BestColumn,
+    EitherEnd,
+    address_pair,
+    majority_class,
+    share_with_known_address,
+)
 from tests.examples import examples, synthetic_parts
 
 TRAINING = examples(
@@ -19,6 +25,7 @@ TRAINING = examples(
         ("c", "b", "botnet"),
         ("d", "b", "benign"),
         ("d", "b", "benign"),
+        *[("d", "x", NOT_SCORED)] * 9,  # so for the rules, x never occurred
     ]
 )
 
@@ -61,13 +68,29 @@ def test_either_end_with_a_tie_and_with_a_flow_from_a_host_to_itself() -> None:
     np.testing.assert_allclose(found.attack_score, [1, 1, 2 / 3])
 
 
+def test_the_share_of_attacks_with_a_known_address_worked_out_by_hand() -> None:
+    # As above, a has 2 attacks of 4 flows, b 4 of 8, c 2 of 2, and d 0 of 2. Only c has mostly attacks.
+    flows = [("c", "x", "dos"), ("d", "c", "botnet"), ("a", "b", "dos"), ("x", "y", "dos")]
+    not_counted = [("c", "a", "benign"), ("c", "a", NOT_SCORED)]
+    assert share_with_known_address(TRAINING, examples(flows)) == Metric(value=1 / 2)
+    assert share_with_known_address(TRAINING, examples([*flows, *not_counted])) == Metric(
+        value=1 / 2
+    )
+    nothing = share_with_known_address(TRAINING, examples(not_counted))
+    assert nothing == Metric(undefined_because="there is no attack flow")
+
+
 def test_the_best_column_is_chosen_on_validation() -> None:
     flows = [("a", "b", "benign"), ("a", "b", "dos")] * 4
     first, last = np.zeros((8, 5)), np.zeros((8, 5))
     first[1::2, 0] = first[1::2, 3] = 1  # in training, columns 0 and 3 are both perfect
     last[1::2, 3] = 1  # in validation, only column 3 is
+    # Column 0 finds these flows, but they are not scored.
+    validation = examples(
+        [*flows, *[("a", "b", NOT_SCORED)] * 8], np.vstack([last, [[1, 0, 0, 0, 0]] * 8])
+    )
     rule = BestColumn()
-    rule.fit(examples(flows, first), examples(flows, last), seed=0)
+    rule.fit(examples(flows, first), validation, seed=0)
     assert rule.column == 3
     assert rule.predict(examples(flows, last).graphs).classes.tolist() == ["benign", "dos"] * 4
 

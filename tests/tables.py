@@ -30,6 +30,7 @@ def flow(minute: int, seconds: int = 1, **changes: object) -> Row:
         "bwd_bytes": 120,
         "label": "a label",
         "attack_class": "benign",
+        "is_scored": True,
         "campaign": None,
         **changes,
     }
@@ -39,6 +40,11 @@ def attack(
     minute: int, campaign: str, attack_class: str = "dos", seconds: int = 1, **changes: object
 ) -> Row:
     return flow(minute, seconds, campaign=campaign, attack_class=attack_class, **changes)
+
+
+def attempt(minute: int, attack_class: str, seconds: int = 1, **changes: object) -> Row:
+    """A flow of an attack that had no effect. It is not scored."""
+    return flow(minute, seconds, attack_class=attack_class, is_scored=False, **changes)
 
 
 def flow_data(rows: Iterable[Row]) -> FlowData:

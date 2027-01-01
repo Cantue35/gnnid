@@ -1,8 +1,8 @@
 """Small artificial traffic that exposes mistakes in the rest of the system.
 
 It has attacks of several kinds, rows out of order, exact duplicates, unanswered flows, a host that
-talks to itself, flows that last longer than a window, and connections of an hour that are cut into
-many records. The scans can only be found by what a host does: each flow looks like normal traffic, but
+talks to itself, flows that last longer than a window, connections of an hour that are cut into many
+records, and flows that are not scored. The scans can only be found by what a host does: each flow looks like normal traffic, but
 one host contacts many others within a minute.
 """
 
@@ -15,6 +15,7 @@ import polars as pl
 from gnnid.acquisition.tables import (
     FLOWS,
     LABELS,
+    NO_NAME,
     AttackClass,
     FlowData,
     SourceFile,
@@ -40,6 +41,9 @@ SELF_FLOWS = 3
 LONG_CONNECTIONS = 5
 RECORDS_PER_LONG_CONNECTION = 30
 RECORD_MINUTES = 2
+ATTEMPT_MINUTES = range(195, 200)  # the last minutes of guessing-1
+ATTEMPTS_PER_MINUTE = 5
+FLOWS_WITHOUT_NAME = 30
 
 
 @dataclass(frozen=True)
@@ -62,6 +66,7 @@ CAMPAIGNS = (
 BENIGN_LABELS = (
     pl.lit("Normal").alias("label"),
     pl.lit(AttackClass.BENIGN, LABELS["attack_class"]).alias("attack_class"),
+    pl.lit(value=True).alias("is_scored"),
     pl.lit(None, pl.String).alias("campaign"),
 )
 
@@ -79,7 +84,8 @@ class SyntheticFlows:
     outside_attacker: bool = False
 
     def load(self) -> FlowData:
-        parts = [self._benign(), *(self._attack(campaign) for campaign in CAMPAIGNS)]
+        attacks = [self._attack(campaign) for campaign in CAMPAIGNS]
+        parts = [self._benign(), *attacks, self._not_scored()]
         rng = generator(self.seed, "synthetic: order and duplicates")
         short = sum(map(len, parts))
         long = np.repeat(np.arange(LONG_CONNECTIONS), RECORDS_PER_LONG_CONNECTION)
@@ -126,6 +132,23 @@ class SyntheticFlows:
             end_us=pl.col("start_us") // MINUTE_US * MINUTE_US + pl.col("duration_us"),
         )
 
+    def _not_scored(self) -> pl.DataFrame:
+        """Scans without an effect, while passwords are guessed, and flows that have no name."""
+        rng = generator(self.seed, "synthetic: not scored")
+        minute = np.repeat(ATTEMPT_MINUTES, ATTEMPTS_PER_MINUTE)
+        attacker = OUTSIDE if self.outside_attacker else rng.choice(CLIENTS, len(minute))
+        attempts = _rows(rng, minute, attacker, rng.choice(SERVERS, len(minute)))
+        minute = rng.integers(MINUTES, size=FLOWS_WITHOUT_NAME)
+        src, dst = (rng.choice(hosts, len(minute)) for hosts in (CLIENTS, SERVERS))
+        rows = pl.concat([attempts, _rows(rng, minute, src, dst)]).with_columns(BENIGN_LABELS)
+        is_attempt = pl.int_range(pl.len()) < len(attempts)
+        scan = pl.lit(AttackClass.RECONNAISSANCE, LABELS["attack_class"])
+        return rows.with_columns(
+            label=pl.when(is_attempt).then(pl.lit("scan - Attempted")).otherwise(pl.lit(NO_NAME)),
+            attack_class=pl.when(is_attempt).then(scan).otherwise("attack_class"),
+            is_scored=pl.lit(value=False),
+        )
+
     def _attack(self, campaign: Campaign) -> pl.DataFrame:
         rng = generator(self.seed, f"synthetic: {campaign.name}")
         first = campaign.first_minute
@@ -136,6 +159,7 @@ class SyntheticFlows:
         return pl.concat(minutes).with_columns(
             label=pl.lit(campaign.name.rsplit("-", 1)[0]),
             attack_class=pl.lit(campaign.attack_class, LABELS["attack_class"]),
+            is_scored=pl.lit(value=True),
             campaign=pl.lit(campaign.name),
         )
 

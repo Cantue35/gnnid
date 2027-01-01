@@ -62,8 +62,9 @@ class CicIds2017:
         names = self._names(records)
         rows = _find_classes(records.join(names, on="row", how="left", maintain_order="left"))
         rows = rows.sort("row").with_columns(flow_id=pl.format("{}:{}", pl.lit(RECORDS), "row"))
-        campaigns = name_episodes(rows.filter(pl.col("attack_class") != AttackClass.BENIGN))
-        labels = rows.select("flow_id", "label", "attack_class")
+        is_attack = pl.col("attack_class") != AttackClass.BENIGN
+        campaigns = name_episodes(rows.filter(is_attack & pl.col("is_scored")))
+        labels = rows.select("flow_id", "label", "attack_class", "is_scored")
         return FlowData(
             flows=rows.select(*FLOWS),
             labels=labels.join(campaigns, on="flow_id", how="left").select(*LABELS),
@@ -240,5 +241,6 @@ def _find_classes(rows: pl.DataFrame) -> pl.DataFrame:
     if unknown:
         raise ValueError(f"no class for the labels {unknown}, see CLASSES in cic_ids2017.py")
     return rows.with_columns(
-        attack_class=attack.replace_strict(CLASSES, return_dtype=LABELS["attack_class"])
+        attack_class=attack.replace_strict(CLASSES, return_dtype=LABELS["attack_class"]),
+        is_scored=(pl.col("label") != NO_NAME) & ~pl.col("label").str.ends_with(ATTEMPTED),
     )

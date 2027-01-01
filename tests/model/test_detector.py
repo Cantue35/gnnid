@@ -1,9 +1,10 @@
 import numpy as np
+import polars as pl
 import pytest
 
 from gnnid.graph.split_manifest import Part
 from gnnid.graph.window_graphs import prepare
-from gnnid.model.detector import from_probabilities, with_classes
+from gnnid.model.detector import NOT_SCORED, from_probabilities, with_classes
 from tests.graph.test_window_graphs import split_table
 from tests.tables import attack, flow, flow_data
 
@@ -14,6 +15,8 @@ def test_every_flow_gets_its_own_class() -> None:
     graphs = prepare(data.flows, split).graphs[Part.TRAINING]
     # Window 1 comes first, with small:1 and small:2. Then window 2 with small:0.
     assert with_classes(graphs, data.labels).classes.tolist() == ["benign", "dos", "botnet"]
+    labels = data.labels.with_columns(is_scored=pl.col("flow_id") != "small:0")
+    assert with_classes(graphs, labels).classes.tolist() == ["benign", "dos", NOT_SCORED]
     with pytest.raises(ValueError, match="no label"):
         with_classes(graphs, data.labels[1:])
 

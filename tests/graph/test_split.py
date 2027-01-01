@@ -12,7 +12,7 @@ from gnnid.acquisition.synthetic import LONG_CONNECTIONS, SyntheticFlows
 from gnnid.acquisition.tables import AttackClass, FlowData, SourceFile
 from gnnid.graph.split import assign_parts, split_held_out, split_known_attacks
 from gnnid.graph.split_manifest import Part, Segment, SplitManifest
-from tests.tables import Row, attack, flow, flow_data
+from tests.tables import Row, attack, attempt, flow, flow_data
 
 TRAINING, VALIDATION, TEST = Part.TRAINING, Part.VALIDATION, Part.TEST
 
@@ -21,7 +21,7 @@ def spans(manifest: SplitManifest) -> list[tuple[int, Part, int, int]]:
     return [(s.block, s.part, s.first_window, s.last_window) for s in manifest.segments]
 
 
-def two_campaigns() -> FlowData:
+def two_campaigns(*others: Row) -> FlowData:
     """One benign flow a minute in minutes 0 to 39, and two campaigns, worked out by hand.
 
     Campaign a has one flow a minute in minutes 5 to 24, campaign b in minutes 30 to 33. Five quiet
@@ -30,7 +30,7 @@ def two_campaigns() -> FlowData:
     benign = [flow(minute) for minute in range(40)]
     a = [attack(minute, "a") for minute in range(5, 25)]
     b = [attack(minute, "b", "botnet") for minute in range(30, 34)]
-    return flow_data([*reversed(a), *benign, *b])
+    return flow_data([*reversed(a), *benign, *b, *others])
 
 
 @pytest.mark.tc("TC-04")
@@ -55,6 +55,28 @@ def test_known_attacks_are_cut_at_70_and_85_percent_of_their_flows() -> None:
         TEST: {"benign": 1},
     }
     assert manifest.campaigns_not_tested == ("b",)
+
+
+def test_flows_that_are_not_scored_move_no_block_and_no_cut() -> None:
+    before = split_known_attacks(two_campaigns())
+    manifest = split_known_attacks(
+        two_campaigns(
+            attempt(2, "dos"),
+            attempt(16, "dos", seconds=400),  # runs into validation, so it is dropped
+            *(attempt(24, "dos", src_port=port) for port in range(9)),
+            attempt(27, "web_attack"),
+            flow(20, is_scored=False),
+        )
+    )
+    assert (manifest.segments, manifest.kept) == (before.segments, before.kept)
+    assert manifest.dropped_in_empty_windows == before.dropped_in_empty_windows
+    assert manifest.dropped_still_running == before.dropped_still_running
+    assert manifest.kept_not_scored == {
+        TRAINING: {"dos": 1, "web_attack": 1},
+        VALIDATION: {"benign": 1},
+        TEST: {"dos": 9},
+    }
+    assert manifest.windows_left_out == {TRAINING: 0, VALIDATION: 0, TEST: 0}
 
 
 def test_the_cuts_are_exact_for_90_flows() -> None:
@@ -118,14 +140,19 @@ def test_a_campaign_with_two_classes_stays_in_one_block() -> None:
     assert set(manifest.kept[TRAINING]) == {"brute_force"}
 
 
-def test_held_out_attacks_are_in_no_other_part() -> None:
+def four_campaigns(*others: Row) -> FlowData:
+    """One benign flow a minute, small:0 to small:59, and four short campaigns of three classes."""
     rows = [flow(minute) for minute in range(60)]
     rows += [attack(minute, "scan-1", "reconnaissance") for minute in (5, 6)]
     rows += [attack(minute, "flood", "dos") for minute in (20, 21)]
     rows += [attack(minute, "bot", "botnet") for minute in (35, 36)]
     rows += [attack(minute, "scan-2", "reconnaissance") for minute in (50, 51)]
+    return flow_data([*rows, *others])
+
+
+def test_held_out_attacks_are_in_no_other_part() -> None:
     manifest = split_held_out(
-        flow_data(rows), test=AttackClass.RECONNAISSANCE, validation=AttackClass.DOS
+        four_campaigns(), test=AttackClass.RECONNAISSANCE, validation=AttackClass.DOS
     )
     # 13 quiet minutes between neighbours: 6 go to the earlier block and 7 to the later one.
     assert spans(manifest) == [
@@ -139,6 +166,54 @@ def test_held_out_attacks_are_in_no_other_part() -> None:
         VALIDATION: {"benign", "dos"},
         TEST: {"benign", "reconnaissance"},
     }
+
+
+def test_windows_with_attempts_of_a_held_out_attack_leave_the_other_parts() -> None:
+    data = four_campaigns(
+        attempt(36, "reconnaissance"),  # the bot of this minute leaves with it
+        attempt(30, "reconnaissance"),
+        attempt(30, "dos"),
+        attempt(16, "reconnaissance"),
+        attempt(8, "dos"),
+        flow(16, seconds=900),  # it also runs into the next part, but its window has left before
+        attempt(27, "reconnaissance"),  # the window is empty anyway
+        attempt(7, "reconnaissance"),  # in the part of its attack
+        attempt(38, "botnet"),  # an attack that is not held out
+        flow(39, is_scored=False),  # no name, so no attack
+    )
+    manifest = split_held_out(data, test=AttackClass.RECONNAISSANCE, validation=AttackClass.DOS)
+    # The parts are as above: test to minute 11, validation 13 to 26, training 28 to 41, then test.
+    assert manifest.held_out == {"dos": VALIDATION, "reconnaissance": TEST}
+    assert manifest.windows_left_out == {TRAINING: 2, VALIDATION: 1, TEST: 1}
+    assert manifest.dropped_in_windows_left_out == {
+        TRAINING: {"benign": 2, "botnet": 1},
+        VALIDATION: {"benign": 2},
+        TEST: {"benign": 1},
+    }
+    assert manifest.dropped_still_running[VALIDATION] == {}
+    assert manifest.dropped_in_empty_windows[VALIDATION] == {"benign": 1}
+    assert manifest.kept_not_scored == {
+        TRAINING: {"benign": 1, "botnet": 1},
+        VALIDATION: {},
+        TEST: {"reconnaissance": 1},
+    }
+    kept = set(assign_parts(data, manifest)["window"])
+    assert set(range(60)) - kept == {8, 12, 16, 27, 30, 36, 42}
+
+
+def test_attempts_of_an_attack_that_is_held_out_with_another_leave_too() -> None:
+    rows = [attack(5, "scan", "reconnaissance"), attack(5, "bot", "botnet")]
+    rows += [attack(20, "flood", "dos"), attack(40, "guessing", "brute_force")]
+    data = flow_data([*rows, attempt(41, "botnet")])
+    manifest = split_held_out(data, test=AttackClass.RECONNAISSANCE, validation=AttackClass.DOS)
+    assert manifest.windows_left_out[TRAINING] == 1
+
+
+def test_attempts_alone_do_not_make_a_test() -> None:
+    attempts = [attempt(minute, "dos") for minute in (5, 6, 50, 51)]  # every scan leaves with them
+    data = four_campaigns(*attempts, attempt(8, "reconnaissance"))
+    with pytest.raises(ValueError, match="no attack is left for the test part"):
+        split_held_out(data, test=AttackClass.RECONNAISSANCE, validation=AttackClass.DOS)
 
 
 def test_classes_that_share_a_block_are_held_out_together() -> None:
@@ -272,6 +347,7 @@ def test_near_duplicates_in_the_test_are_counted() -> None:
     # In minute 18 the first equals the flow of minute 1 except for its time. The second has other
     # bytes, and the third has another label.
     rows += [flow(1), flow(18), flow(18, fwd_bytes=999), attack(18, "a", label="DoS")]
+    rows += [flow(minute, label="no name", is_scored=False) for minute in (1, 18)]
     manifest = split_known_attacks(flow_data(rows))
     assert manifest.test_flows_with_near_duplicate_in_training == 1
 

@@ -11,13 +11,23 @@ from numpy.typing import ArrayLike
 from gnnid.common.metrics import BENIGN
 from gnnid.graph.window_graphs import WindowGraph
 
+NOT_SCORED = "not scored"
+
 
 @dataclass(frozen=True)
 class Examples:
-    """Graphs with the true class of each flow, in the order of the graphs and of their edges."""
+    """Graphs with the true class of each flow, in the order of the graphs and of their edges.
+
+    A flow that is not scored has the class NOT_SCORED here. It belongs to the graph, but nothing may
+    be learned from it, chosen with it or measured on it.
+    """
 
     graphs: Sequence[WindowGraph]
     classes: np.ndarray
+
+    @property
+    def is_scored(self) -> np.ndarray:
+        return self.classes != NOT_SCORED
 
 
 @dataclass(frozen=True)
@@ -41,8 +51,11 @@ class Detector(Protocol):
 def with_classes(graphs: Sequence[WindowGraph], labels: pl.DataFrame) -> Examples:
     """Look up the true classes, which the graphs themselves never contain."""
     flow_ids = pl.concat([graph.flow_ids for graph in graphs])
+    attack_class = pl.col("attack_class").cast(pl.String)
     found = pl.DataFrame({"flow_id": flow_ids}).join(
-        labels.select("flow_id", pl.col("attack_class").cast(pl.String)),
+        labels.select(
+            "flow_id", pl.when("is_scored").then(attack_class).otherwise(pl.lit(NOT_SCORED))
+        ),
         on="flow_id",
         how="left",
         maintain_order="left",

@@ -17,6 +17,7 @@ LAYERS = 2
 EPOCHS = 30
 WINDOWS_PER_STEP = 8
 LEARNING_RATE = 5e-3
+NO_TARGET = -100  # PyTorch leaves flows with this target out of the loss
 
 
 class GraphNetwork:
@@ -32,16 +33,19 @@ class GraphNetwork:
 
     def fit(self, training: Examples, validation: Examples, seed: int) -> None:
         del validation  # nothing is tuned yet
-        self._classes, targets = np.unique(training.classes, return_inverse=True)
+        scored = training.is_scored
+        targets = np.full(len(scored), NO_TARGET)
+        self._classes, targets[scored] = np.unique(training.classes[scored], return_inverse=True)
         ends = np.cumsum([len(graph.flow_ids) for graph in training.graphs])
         targets = np.split(targets, ends[:-1])
+        with_target = [i for i, target in enumerate(targets) if (target != NO_TARGET).any()]
         rng = generator(seed, "graph network")
         with torch.random.fork_rng(devices=[]):
             torch.default_generator.manual_seed(int(rng.integers(2**31)))
             self._net = _Net(len(self._classes), messages=self._messages)
         optimizer = torch.optim.Adam(self._net.parameters(), lr=LEARNING_RATE)
         for _ in range(EPOCHS):
-            order = rng.permutation(len(targets))
+            order = rng.permutation(with_target)
             for first in range(0, len(order), WINDOWS_PER_STEP):
                 chosen = order[first : first + WINDOWS_PER_STEP].tolist()
                 scores = self._net(*_join([training.graphs[i] for i in chosen]))

@@ -6,6 +6,8 @@ from collections.abc import Callable, Sequence
 from datetime import datetime
 from pathlib import Path
 
+import polars as pl
+
 from gnnid.acquisition.cic_ids2017 import CicIds2017
 from gnnid.acquisition.flow_source import FlowSource
 from gnnid.acquisition.synthetic import SyntheticFlows
@@ -37,11 +39,18 @@ MODELS: Sequence[Callable[[], Detector]] = (
 
 
 def show_import(source: FlowSource) -> None:
-    """Flows per class and label, once the whole dataset has been read and checked."""
-    labels = source.load().labels
-    flows = labels.group_by("attack_class", "label").len().sort("attack_class", "label")
-    for attack_class, label, count in flows.iter_rows():
-        print(f"{count:>12,}  {attack_class:<14}  {label}")
+    """Flows and connections per class and label, once the dataset has been read and checked."""
+    data = source.load()
+    rows = data.labels.join(data.flows.select("flow_id", "connection"), on="flow_id")
+    counts = (
+        rows.group_by("attack_class", "label", "is_scored")
+        .agg(pl.len().alias("flows"), pl.col("connection").n_unique().alias("connections"))
+        .sort("attack_class", "label")
+    )
+    print(f"{'flows':>12}  {'connections':>12}  {'class':<14}  label")
+    for attack_class, label, is_scored, flows, connections in counts.iter_rows():
+        name = label if is_scored else f"{label} (not scored)"
+        print(f"{flows:>12,}  {connections:>12,}  {attack_class:<14}  {name}")
 
 
 def run(seeds: Sequence[int], folder: Path) -> None:
