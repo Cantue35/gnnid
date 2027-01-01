@@ -61,7 +61,17 @@ def test_every_number_can_be_calculated_again_from_the_predictions(*, is_known: 
     record, predictions = evaluate(task, model, 3, code)
     assert model.given == (task.parts[Part.TRAINING], task.parts[Part.VALIDATION], 3)
 
-    rows = predictions.join(data.labels, on="flow_id", maintain_order="left", validate="1:1")
+    labels = data.labels.with_columns(pl.col("attack_class").cast(pl.String))
+    given = ["attack_class", "is_scored"]
+    own = predictions.select("flow_id", *given)
+    assert own.equals(
+        own.select("flow_id")
+        .join(labels, on="flow_id", maintain_order="left")
+        .select("flow_id", *given)
+    )
+    rows = predictions.join(labels, on=["flow_id", *given], maintain_order="left", validate="1:1")
+    starts = rows.join(data.flows, on="flow_id", maintain_order="left")["start_us"]
+    assert rows["window"].equals(starts.rename("window") // 60_000_000)
     truth, not_scored = rows.filter("is_scored"), rows.filter(~pl.col("is_scored"))
     classes = truth["attack_class"].to_numpy().astype(str)
     predicted, score = truth["predicted"].to_numpy().astype(str), truth["attack_score"].to_numpy()

@@ -73,7 +73,7 @@ name for them. They are **not scored**. `docs/flow-tables.md` says which flows t
 | E9 | **Renaming all hosts consistently changes nothing** in any output |
 | E10 | **Metrics,** over the scored flows: precision, recall, F1 and number of flows per class; macro-F1 over the classes with test flows, and over those that also occur in training; average precision as the area under the precision-recall curve; ROC-AUC; Matthews correlation; rate and number of false alarms; the confusion matrix. Accuracy is never the headline. A metric that is undefined is empty with a reason, never 0. Every metric can be recalculated from the stored predictions |
 | E11 | **Thresholds and settings are chosen on validation data** |
-| E12 | **At least five seeds,** the same for all models, with mean and standard deviation. Two models are compared with a paired bootstrap: average each flow's score over the seeds, draw stretches of 10 consecutive test windows with replacement, and take the 95 % interval of the difference in the main metric of the table. Single windows would not do, because neighbouring windows of one attack are alike. If the interval contains zero, the result is "no clear difference". For held-out campaigns there is one result per campaign, because more seeds do not add attacks |
+| E12 | **At least five seeds,** the same for all models, with mean and standard deviation. Two models are compared with a paired bootstrap, see "Comparing two models" below. If its 95 % interval contains zero, the result is "no clear difference". For held-out campaigns there is one result per campaign, because more seeds do not add attacks |
 | E13 | **Equal tuning:** the same number of trials and the same selection metric for every model |
 | E14 | **Inference time includes building the graph,** on named hardware, with warm-up and repeats. Checks never test an absolute time |
 | E15 | **Attacks unseen in training get their own split and table.** Settings are chosen on another held-out campaign than the one in the test. Reported are average precision, and the recall at a threshold set for 1 % false alarms on benign validation flows, next to the rate of false alarms that was really reached |
@@ -122,6 +122,28 @@ which it is the source, and once over those in which it is the destination.
 - Variant b adds the numbers of the source and those of the destination to each flow.
 - Variant f adds the same numbers over all flows of the window together. Instead of `peers` it has `sources` and
   `destinations`, the number of different hosts in each role.
+
+## Comparing two models
+
+`uv run python -m gnnid.main compare` calculates it from the stored predictions (E12):
+
+1. Average the attack score of each flow over the seeds. So the metric is average precision for both splits: a score can be
+   averaged, the name of a class cannot.
+2. Put the test windows that have a scored flow in order of time and cut them into stretches of 10. The last one can be
+   shorter. Single windows would not do, because neighbouring windows of one attack are alike.
+3. Draw as many stretches as there are, with replacement. Calculate the difference of the two models on the flows drawn,
+   the same ones for both. A draw without attacks or without benign flows is repeated.
+4. Do this 1,000 times. The interval goes from 2.5 % to 97.5 % of the differences. The interval decides which model is
+   ahead, also in the rare case that the difference on all flows lies outside it.
+5. **With fewer than 6 stretches with attacks there is no verdict.** If one model is ahead in all of 5 stretches, chance
+   alone does that in 2 of 2⁵ cases, more than 5 %. With one to three of them, the interval is also far too narrow.
+
+The interval says what other windows of the same traffic could have changed. It says nothing about other seeds, other
+attacks or other networks.
+
+**The interval is a little too narrow.** With two equally good models, `tests/evaluation/equal_models.py` finds zero in fewer
+than 95 % of the intervals, above all if few stretches have attacks or if neighbouring windows are alike. So an interval that
+ends close to zero is weak evidence.
 
 ## Runs that are not used
 
