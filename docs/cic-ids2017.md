@@ -29,8 +29,9 @@ uv run python -m gnnid.main import FOLDER
 | `fwd_packets`, `fwd_bytes`, `bwd_packets`, `bwd_bytes` | `src2dst_packets`, `src2dst_bytes`, `dst2src_packets`, `dst2src_bytes`. Headers count as bytes |
 
 NFStream ended a record after 5 seconds, so a long connection has many records, and in a later one the server can be the
-source. The importer finds the connections and the source with the rules in `docs/flow-tables.md`. It does not join the
-records. The labels of the first archive are not used, because they call many flows of attacks benign.
+source. The importer finds the connections and the source with the rules in `docs/flow-tables.md`, and joins the records of a
+connection to flows of about 120 seconds at most. The file has no exact duplicates (E3). The labels of the first archive are
+not used, because they call many flows of attacks benign.
 
 ## Classes
 

@@ -206,7 +206,7 @@ def _leave_empty_windows(segments: Sequence[Segment]) -> list[Segment]:
 def _place(flows: pl.DataFrame, plan: _Plan) -> pl.DataFrame:
     """Add the block and part of every flow, and its fate: kept, or why it is dropped.
 
-    A flow counts as running for as long as its connection, so all records of a connection that are
+    A flow counts as running for as long as its connection, so all flows of a connection that are
     kept are in one part. A dropped flow is listed under the part that loses it.
     """
     segments = _leave_empty_windows(plan.segments)

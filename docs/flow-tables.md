@@ -7,16 +7,16 @@ and checked in `src/gnnid/acquisition/tables.py`.
 
 | Column | Meaning |
 |---|---|
-| `flow_id` | Name of the source file and the row number in it, such as `synthetic:42`. The first row after the header is number 0. If the file comes from an archive, its name is the path in the archive, and the folders are separated by `/` on every system. It is given before anything is removed, so it always leads back to the original row |
+| `flow_id` | Name of the source file and the row number in it, such as `synthetic:42`. If a flow was joined from several rows, it is the first of them in time. The first row after the header is number 0. If the file comes from an archive, its name is the path in the archive, and the folders are separated by `/` on every system. It is given before anything is removed, so it always leads back to the original row |
 | `start_us`, `end_us` | Time of the first and last packet, in microseconds since 1 January 1970 UTC. Milliseconds are multiplied by 1,000 and nothing is added, so a short flow can have a duration of 0 |
 | `src_addr`, `src_port` | The source. A protocol without ports, such as ICMP, gets port 0, and so does a flow whose ports the file does not give |
 | `dst_addr`, `dst_port` | The destination |
 | `protocol` | IP protocol number; TCP is 6 and UDP is 17 |
 | `source_rule` | How the source was determined, see below |
-| `connection` | Number of the connection this record belongs to. Tools cut long connections into records, and the rules below decide which records belong together. The number itself means nothing |
+| `connection` | Number of the connection this flow belongs to. Tools cut long connections into records, and the rules below decide which records belong together. After joining, a connection of more than 120 seconds can be several flows. The number itself means nothing |
 | `duration_us` | `end_us` minus `start_us` |
 | `fwd_packets`, `fwd_bytes` | Sent by the source. Bytes are those that the file gives. Some tools count headers and others do not, so the documentation of the dataset says which |
-| `bwd_packets`, `bwd_bytes` | Sent by the destination. Zero packets mean that it did not answer in this record |
+| `bwd_packets`, `bwd_bytes` | Sent by the destination. Zero packets mean that it did not answer in this flow |
 
 The last five are the features. All other columns say which flow it is, or who sent it and when. They build windows
 and graphs, and never become inputs of a model themselves. What a model may see of them are counts, such as the number of
@@ -30,7 +30,7 @@ labels come: with other labels it is another dataset.
 
 **The source is the side that opened the connection.** Tools do not always deliver this. They often cut a long
 connection into several records and call the sender of the first packet *in the record* the source, so in a later
-record the server can appear as the source. An importer therefore goes through the records in order of time. For each
+record the server can appear as the source. An importer therefore goes through the records in order of time, and of row number if two start together. For each
 record it uses the first line that applies, turns the record round if needed (addresses, ports, and all forward and
 backward values), and notes the rule in `source_rule`:
 
@@ -53,6 +53,26 @@ of a protocol other than TCP and UDP is a connection of its own.
 
 Exact duplicates (E3) belong to the same connection. If an importer gave them different numbers, the split makes these
 connections one.
+
+## Joining records
+
+A **record** is a row of the source file, a **flow** is a row of our table. Some tools end a record after a few seconds,
+others after two minutes. That changes the duration, the number of flows of a host, the share without an answer, and how
+much a long connection counts. So that datasets can be compared, an importer joins the records, with `join_records` in
+`src/gnnid/acquisition/joining.py`:
+
+- **One flow for each stretch of 120 seconds of a connection,** counted from the start of its first record. A record
+  belongs to the stretch in which it starts, and it is never cut. So a flow can be longer than 120 seconds, by less than one record.
+- Packets and bytes are added up. The flow lasts from the first start to the last end.
+- `flow_id` is that of the first record. All flows of a connection keep its number, so they stay in one part (E2).
+- The label is decided for each record first, see below. If the records of a flow have different ones, the flow gets that
+  of an attack rather than a benign one, then a scored one rather than one without a score, then the earliest.
+- The packets of equal records would count twice, so `join_records` refuses records that are exact duplicates (E3) or
+  differ only in the label. If a source file has equal rows, its importer keeps the one with the lowest number, before it
+  looks for connections.
+
+Protocols other than TCP and UDP have one record in each connection, so nothing is joined there. If a source file already
+has whole flows, cut at 120 seconds or so, its importer does not need this step.
 
 ## Labels
 
