@@ -1,4 +1,4 @@
-"""uv run python -m gnnid.main run | table"""
+"""uv run python -m gnnid.main import | run | table"""
 
 import argparse
 import sys
@@ -6,6 +6,8 @@ from collections.abc import Callable, Sequence
 from datetime import datetime
 from pathlib import Path
 
+from gnnid.acquisition.cic_ids2017 import CicIds2017
+from gnnid.acquisition.flow_source import FlowSource
 from gnnid.acquisition.synthetic import SyntheticFlows
 from gnnid.acquisition.tables import AttackClass
 from gnnid.evaluation.evaluator import evaluate, make_task
@@ -25,6 +27,14 @@ MODELS: Sequence[Callable[[], Detector]] = (
     GraphNetwork,
     lambda: GraphNetwork(messages=False),
 )
+
+
+def show_import(source: FlowSource) -> None:
+    """Flows per class and label, once the whole dataset has been read and checked."""
+    labels = source.load().labels
+    flows = labels.group_by("attack_class", "label").len().sort("attack_class", "label")
+    for attack_class, label, count in flows.iter_rows():
+        print(f"{count:>12,}  {attack_class:<14}  {label}")
 
 
 def run(seeds: Sequence[int], folder: Path) -> None:
@@ -68,6 +78,8 @@ def table(results: Path, page: Path, *, check: bool) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(prog="python -m gnnid.main")
     commands = parser.add_subparsers(dest="command", required=True)
+    for_import = commands.add_parser("import", help="read CIC-IDS2017 and show its flows per class")
+    for_import.add_argument("folder", type=Path, help="both archives unpacked")
     for_run = commands.add_parser("run", help="train and measure all models on synthetic traffic")
     for_run.add_argument("--seeds", type=int, nargs="+", default=[0, 1, 2, 3, 4])
     now = datetime.now().astimezone().strftime("%Y-%m-%d-%H%M%S")
@@ -77,6 +89,9 @@ def main() -> int:
     arguments = parser.parse_args()
     if arguments.command == "table":
         return table(ROOT / "results", ROOT / "docs/results.md", check=arguments.check)
+    if arguments.command == "import":
+        show_import(CicIds2017(arguments.folder))
+        return 0
     run(arguments.seeds, arguments.folder)
     return 0
 

@@ -29,6 +29,7 @@ The tests of `src/gnnid/graph/x.py` are in `tests/graph/test_x.py`.
 |---|---|
 | Any small function with its test | `src/gnnid/common/seeds.py`, `tests/common/test_seeds.py` |
 | A source of flows | `src/gnnid/acquisition/synthetic.py`, `tests/acquisition/test_synthetic.py` |
+| A public dataset | `src/gnnid/acquisition/cic_ids2017.py`, `tests/acquisition/test_cic_ids2017.py`, `docs/cic-ids2017.md` |
 | A step that changes tables | `src/gnnid/graph/cleaning.py`, `tests/graph/test_cleaning.py` |
 | Something fitted on training data | `src/gnnid/graph/scaling.py`, `tests/graph/test_scaling.py` |
 | A test with a table worked out by hand | `tests/graph/test_split.py`, with the helpers in `tests/tables.py` |

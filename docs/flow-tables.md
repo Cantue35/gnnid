@@ -63,10 +63,10 @@ connections one.
 | `campaign` | The episode of an attack this flow belongs to. Empty for benign flows, and only for them |
 
 A dataset often gives one label to an attack that stops and comes back later. **After a break, a new campaign begins.
-A break means that no flow with this label starts for 30 minutes or more.** An importer sorts the attack flows of each
-label by `start_us`, goes through them, and begins a new campaign wherever the next flow starts 30 minutes or more
-after the one before. Each campaign gets a name of its own, such as `portscan-1` and `portscan-2`. If both had the same
-name, the split would treat everything between them, other attacks too, as part of one long attack.
+A break means that no flow with this label starts for 30 minutes or more.** `name_episodes` in
+`src/gnnid/acquisition/episodes.py` finds the breaks and gives each campaign a name of its own, such as `portscan-1` and
+`portscan-2`. If both had the same name, the split would treat everything between them, other attacks too, as part of one
+long attack. So `FlowData` refuses a campaign with a break.
 
 **If the names are in another file than the flows,** a record gets the name of a row in that file. A row fits if it has
 the same protocol, the same addresses and ports in either direction, and was running at the same time. A gap of up to 2
@@ -74,7 +74,7 @@ milliseconds is allowed, because two tools never agree exactly. If several rows 
 row, then the row that shares the most time with the record or, if none shares any, the nearest one. If no row fits, take
 the name of the record before it in the same connection. If there is no such record, the label is `no name`.
 
-**Which class a name gets** is written on a page of its own for each dataset, such as `docs/name-of-the-dataset.md`
+**Which class a name gets** is written on a page of its own for each dataset, such as `docs/cic-ids2017.md`
 (NFR-12). It gives the reason for every name that fits two classes, or only `unknown`. Two rules hold for all datasets:
 
 - An attack that had no effect, such as `DoS Hulk - Attempted`, gets the class of the attack, because the attacker sent
