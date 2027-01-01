@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 
 from gnnid.common.metrics import Metric
-from gnnid.evaluation.run_record import RunRecord
+from gnnid.evaluation.run_record import UNUSED, RunRecord, UnusedRun
 
 HEAD = """# Results
 
@@ -34,12 +34,28 @@ UNSEEN_ATTACKS: dict[str, Column] = {
 
 
 def read_runs(folder: Path) -> list[RunRecord]:
-    """All runs in the folder and below. Their numbers are taken on trust."""
-    paths = sorted(folder.rglob("*.json"))
+    """All runs in the folder and below, except unused ones. Their numbers are taken on trust."""
+    paths = _files(folder, are_unused=False)
+    for path in paths:
+        if (path.parent / UNUSED / path.name).exists():  # the command was interrupted
+            raise ValueError(f"{path} is also in the folder {UNUSED}. Remove one of the two files")
     return [RunRecord.model_validate_json(path.read_text(encoding="utf-8")) for path in paths]
 
 
-def make_table(runs: Iterable[RunRecord]) -> str:
+def read_unused(folder: Path) -> list[UnusedRun]:
+    paths = _files(folder, are_unused=True)
+    return [UnusedRun.model_validate_json(path.read_text(encoding="utf-8")) for path in paths]
+
+
+def _files(folder: Path, *, are_unused: bool) -> list[Path]:
+    return [
+        path
+        for path in sorted(folder.rglob("*.json"))
+        if (UNUSED in path.relative_to(folder).parts) == are_unused
+    ]
+
+
+def make_table(runs: Iterable[RunRecord], unused: Sequence[UnusedRun] = ()) -> str:
     """One table per split, commit and environment. Runs that differ in one of them share none."""
     tables: dict[tuple[str, ...], list[RunRecord]] = defaultdict(list)
     for run in runs:
@@ -57,7 +73,19 @@ def make_table(runs: Iterable[RunRecord]) -> str:
             str(run.threads),
         )
         tables[key].append(run)
-    return HEAD + ("".join(_one_table(*table) for table in sorted(tables.items())) or EMPTY)
+    page = HEAD + ("".join(_one_table(*table) for table in sorted(tables.items())) or EMPTY)
+    return page + (_list(unused) if unused else "")
+
+
+def _list(unused: Sequence[UnusedRun]) -> str:
+    """Why each run is not used. Its score stays in its file, so nobody compares it by mistake."""
+    lines = sorted(
+        f"- {one.run.data}, {one.run.split}: {one.run.model}, seed {one.run.seed}, "
+        f"commit {one.run.code.commit[:7]}{' with local changes' * one.run.code.has_local_changes}"
+        f". {' '.join(one.reason.split())}"
+        for one in unused
+    )
+    return "\n## Runs that are not used\n\n" + "\n".join(lines) + "\n"
 
 
 def _one_table(key: tuple[str, ...], runs: Sequence[RunRecord]) -> str:

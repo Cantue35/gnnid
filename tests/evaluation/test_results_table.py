@@ -6,8 +6,16 @@ import numpy as np
 import pytest
 
 from gnnid.common.metrics import Metric, measure, measure_at
-from gnnid.evaluation.results_table import LOOKUP_RULES, make_table, read_runs
-from gnnid.evaluation.run_record import Code, Measured, NotScored, RunRecord
+from gnnid.evaluation.results_table import LOOKUP_RULES, make_table, read_runs, read_unused
+from gnnid.evaluation.run_record import (
+    Attempt,
+    Code,
+    Measured,
+    NotScored,
+    RunRecord,
+    UnusedRun,
+    store,
+)
 
 
 def run(model: str, seed: int, found: int, **changes: object) -> RunRecord:
@@ -135,6 +143,27 @@ def test_runs_in_every_folder_are_read(tmp_path: Path) -> None:
         (tmp_path / name).mkdir()
         (tmp_path / name / one.file_name).write_text(one.model_dump_json(), encoding="utf-8")
     assert read_runs(tmp_path) == stored
+
+
+def test_an_unused_run_is_listed_with_its_reason_and_without_a_score(tmp_path: Path) -> None:
+    tmp_path /= "unused"  # what is above the folder that is read does not matter
+    for one in runs():
+        store(one, tmp_path / "first")
+    before = make_table(read_runs(tmp_path))
+    finished = run("other model", 7, 4, code=CHANGED_CODE)
+    failed = Attempt.model_validate(finished.model_dump(include=set(Attempt.model_fields)))
+    store(UnusedRun(reason="It failed:\nno memory", run=failed), tmp_path / "first")
+    store(UnusedRun(reason="wrong split", run=finished), tmp_path / "second")
+    (tmp_path / "unused").mkdir()  # the folder may also be above the sets of runs
+    (tmp_path / "second" / "unused").rename(tmp_path / "unused" / "second")
+    assert read_runs(tmp_path) == sorted(runs(), key=lambda one: one.file_name)
+    assert make_table(read_runs(tmp_path), read_unused(tmp_path)) == before + (
+        "\n## Runs that are not used\n\n"
+        "- synthetic, held-out-dos: other model, seed 7, commit ccccccc with local changes. "
+        "It failed: no memory\n"
+        "- synthetic, held-out-dos: other model, seed 7, commit ccccccc with local changes. "
+        "wrong split\n"
+    )
 
 
 def test_without_runs_the_page_says_so() -> None:

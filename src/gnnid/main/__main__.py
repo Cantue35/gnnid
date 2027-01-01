@@ -1,4 +1,4 @@
-"""uv run python -m gnnid.main import | run | table"""
+"""uv run python -m gnnid.main import | run | discard | table"""
 
 import argparse
 import sys
@@ -12,9 +12,17 @@ from gnnid.acquisition.cic_ids2017 import CicIds2017
 from gnnid.acquisition.flow_source import FlowSource
 from gnnid.acquisition.synthetic import SyntheticFlows
 from gnnid.acquisition.tables import AttackClass
-from gnnid.evaluation.evaluator import evaluate, make_task
-from gnnid.evaluation.results_table import make_table, read_runs
-from gnnid.evaluation.run_record import ROOT, code_in_use, is_on_main
+from gnnid.evaluation.evaluator import Task, describe, evaluate, make_task
+from gnnid.evaluation.results_table import make_table, read_runs, read_unused
+from gnnid.evaluation.run_record import (
+    ROOT,
+    Code,
+    UnusedRun,
+    code_in_use,
+    discard,
+    is_on_main,
+    store,
+)
 from gnnid.graph.split import split_held_out, split_known_attacks
 from gnnid.model.detector import Detector
 from gnnid.model.graph_network import GraphNetwork
@@ -55,9 +63,11 @@ def show_import(source: FlowSource) -> None:
 
 def run(seeds: Sequence[int], folder: Path) -> None:
     """The whole path on synthetic traffic: both splits, every model, every seed."""
+    if len(set(seeds)) < len(seeds):
+        raise ValueError(f"a seed is given twice: {seeds}")
     code = code_in_use()
     data = SyntheticFlows(seed=0).load()
-    folder.mkdir(parents=True)  # this and "x" below fail instead of overwriting a run (E17)
+    folder.mkdir(parents=True)  # this fails instead of adding to the runs of another command
     splits = (
         split_known_attacks(data),
         split_held_out(data, test=AttackClass.RECONNAISSANCE, validation=AttackClass.DOS),
@@ -66,12 +76,23 @@ def run(seeds: Sequence[int], folder: Path) -> None:
         task = make_task("synthetic traffic, seed 0", data, manifest)
         for seed in seeds:
             for model in MODELS:
-                record, predictions = evaluate(task, model(), seed, code)
-                path = folder / record.file_name
-                with path.open("x", encoding="utf-8", newline="\n") as file:
-                    file.write(record.model_dump_json(indent=2) + "\n")
-                predictions.write_parquet(path.with_suffix(".parquet"))
-                print(path)
+                print(_run_one(task, model(), seed, code, folder))
+
+
+def _run_one(task: Task, model: Detector, seed: int, code: Code, folder: Path) -> Path:
+    """Store the run, or why there is none. A run that is killed leaves its first file behind."""
+    attempt = describe(task, model, seed, code)
+    unused = store(UnusedRun(reason="It did not finish.", run=attempt), folder)
+    try:
+        record, predictions = evaluate(task, model, seed, code)
+        predictions.write_parquet((folder / record.file_name).with_suffix(".parquet"))
+        path = store(record, folder)
+    except BaseException as error:
+        reason = f"It failed. {type(error).__name__}: {error}"
+        store(UnusedRun(reason=reason, run=attempt), folder, replace=True)
+        raise
+    unused.unlink()
+    return path
 
 
 def table(results: Path, page: Path, *, check: bool) -> int:
@@ -82,7 +103,7 @@ def table(results: Path, page: Path, *, check: bool) -> int:
     if elsewhere:
         print("Not made by a commit on main:", *elsewhere, sep="\n")
         return 1
-    text = make_table(runs)
+    text = make_table(runs, read_unused(results))
     if not check:
         page.write_text(text, encoding="utf-8", newline="\n")
     elif page.read_text(encoding="utf-8") != text:
@@ -102,11 +123,17 @@ def main() -> int:
     for_run.add_argument("--folder", type=Path, default=ROOT / "outputs" / now)
     for_table = commands.add_parser("table", help="write docs/results.md from results/")
     for_table.add_argument("--check", action="store_true", help="only compare, change nothing")
+    for_discard = commands.add_parser("discard", help="keep stored runs out of every table")
+    for_discard.add_argument("runs", type=Path, help="a .json file, or a folder with such files")
+    for_discard.add_argument("reason", help="a mistake in the code, the data or the settings")
     arguments = parser.parse_args()
     if arguments.command == "table":
         return table(ROOT / "results", ROOT / "docs/results.md", check=arguments.check)
     if arguments.command == "import":
         show_import(CicIds2017(arguments.folder))
+        return 0
+    if arguments.command == "discard":
+        discard(arguments.runs, arguments.reason)
         return 0
     run(arguments.seeds, arguments.folder)
     return 0
