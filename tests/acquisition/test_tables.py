@@ -2,6 +2,7 @@ import polars as pl
 import pytest
 
 from gnnid.acquisition.tables import FLOWS, LABELS, FlowData, SourceFile, check_flows, check_labels
+from tests.tables import attack, flow_data
 
 FLOW = {
     "flow_id": "small:0",
@@ -108,3 +109,10 @@ def test_a_file_name_is_the_same_on_windows_and_linux() -> None:
     assert SourceFile("day-1/flows.csv", "0" * 64, rows=2).name == "day-1/flows.csv"
     with pytest.raises(ValueError, match="has a backslash"):
         SourceFile("day-1\\flows.csv", "0" * 64, rows=2)
+
+
+def test_a_campaign_with_a_break_of_half_an_hour_is_rejected() -> None:
+    flow_data(attack(minute, "flood-1") for minute in (58, 0, 29))
+    scan = attack(45, "scan-1")  # it does not fill the break of the flood
+    with pytest.raises(ValueError, match=r"30 minutes or more inside \['flood-1'\]"):
+        flow_data([attack(59, "flood-1"), scan, attack(0, "flood-1"), attack(29, "flood-1")])

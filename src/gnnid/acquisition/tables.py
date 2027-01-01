@@ -7,6 +7,8 @@ from enum import StrEnum
 import polars as pl
 from polars.datatypes import DataTypeClass
 
+from gnnid.acquisition.episodes import BREAK_US
+
 
 class AttackClass(StrEnum):
     """The classes a flow can have, whatever a dataset calls them."""
@@ -55,6 +57,8 @@ IDENTITY: Schema = {
 }
 
 FLOWS: Schema = {**IDENTITY, **FEATURES}
+
+NO_NAME = "no name"  # the label of a flow that has none in the dataset
 LABELS: Schema = {
     "flow_id": pl.String,
     "label": pl.String,
@@ -91,6 +95,7 @@ class FlowData:
         if not self.flows["flow_id"].sort().equals(self.labels["flow_id"].sort()):
             raise ValueError("flows and labels do not have the same flow ids")
         self._check_ids_lead_to_files()
+        self._check_campaigns_have_no_break()
 
     def _check_ids_lead_to_files(self) -> None:
         files = pl.DataFrame(
@@ -103,6 +108,18 @@ class FlowData:
         exists = pl.col("row").cast(pl.Int64) < pl.col("rows")
         if not rows.select(exists.fill_null(value=False).all()).item():
             raise ValueError("a flow id does not name a row of a source file")
+
+    def _check_campaigns_have_no_break(self) -> None:
+        starts = (
+            self.labels.filter(pl.col("campaign").is_not_null())
+            .select("flow_id", "campaign")
+            .join(self.flows.select("flow_id", "start_us"), on="flow_id")
+            .sort("start_us")
+        )
+        waits = pl.col("start_us").diff().over("campaign")
+        broken = starts.filter(waits >= BREAK_US)["campaign"].unique().sort().to_list()
+        if broken:
+            raise ValueError(f"a break of 30 minutes or more inside {broken}, see episodes.py")
 
 
 def check_flows(flows: pl.DataFrame) -> None:
